@@ -1,0 +1,272 @@
+package com.crootagent.mobile.data.crypto
+
+import com.crootagent.mobile.data.model.CustomProviderEntry
+import com.crootagent.mobile.data.model.RecentModelEntry
+import com.crootagent.mobile.data.model.StoredLontarConfig
+import com.crootagent.mobile.data.model.SyncPayloadV1
+import com.crootagent.mobile.data.model.SyncProviderEntry
+import com.google.gson.Gson
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+object SyncBundleCodec {
+
+    private const val PREFIX = "lontar1"
+    private const val ITERATIONS = 210_000
+    private const val KEY_BITS = 256
+    private const val TAG_BITS = 128
+    private const val MAX_BUNDLE_CHARS = 1_048_576
+    private const val MIN_PIN_CHARS = 4
+    private val AAD = "lontar-sync-v1".toByteArray(Charsets.UTF_8)
+    private val gson = Gson()
+    private val b64Encoder = Base64.getUrlEncoder().withoutPadding()
+    private val b64Decoder = Base64.getUrlDecoder()
+
+    fun canonicalProviderName(raw: String?): String {
+        return when (raw.orEmpty().trim().lowercase()) {
+            "google" -> "gemini"
+            "samba" -> "sambanova"
+            "claude" -> "anthropic"
+            "zai", "zhipu", "bigmodel" -> "z.ai"
+            "hf" -> "huggingface"
+            "nim" -> "nvidia"
+            "kimi" -> "moonshot"
+            "grok" -> "xai"
+            else -> raw.orEmpty().trim().lowercase()
+        }
+    }
+
+    fun normalizeCustomBaseUrl(raw: String?): String {
+        var cleaned = raw.orEmpty().trim().trimEnd('/')
+        for (suffix in listOf("/chat/completions", "/completions", "/models")) {
+            if (cleaned.lowercase().endsWith(suffix)) {
+                cleaned = cleaned.dropLast(suffix.length).trimEnd('/')
+            }
+        }
+        return cleaned
+    }
+
+    fun normalizeOllamaUrl(raw: String?): String {
+        val trimmed = raw.orEmpty().trim().trimEnd('/')
+        if (trimmed.isEmpty()) return "http://localhost:11434/v1"
+        return if (trimmed.lowercase().endsWith("/v1")) trimmed else "$trimmed/v1"
+    }
+
+    private fun validatePin(pin: String) {
+        if (pin.codePointCount(0, pin.length) < MIN_PIN_CHARS) {
+            throw IllegalArgumentException("PIN/passphrase minimal $MIN_PIN_CHARS karakter.")
+        }
+    }
+
+    private fun deriveAesKey(pin: String, salt: ByteArray): SecretKeySpec {
+        val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, KEY_BITS)
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val bytes = factory.generateSecret(spec).encoded
+        return SecretKeySpec(bytes, "AES")
+    }
+
+    fun encrypt(payload: SyncPayloadV1, pin: String): String {
+        validatePin(pin)
+        val rng = SecureRandom()
+        val salt = ByteArray(16).also { rng.nextBytes(it) }
+        val iv = ByteArray(12).also { rng.nextBytes(it) }
+        val key = deriveAesKey(pin, salt)
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(AAD)
+        val jsonBytes = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+        val ciphertext = cipher.doFinal(jsonBytes)
+
+        return listOf(
+            PREFIX,
+            b64Encoder.encodeToString(salt),
+            b64Encoder.encodeToString(iv),
+            b64Encoder.encodeToString(ciphertext)
+        ).joinToString(".")
+    }
+
+    fun decrypt(bundle: String, pin: String): SyncPayloadV1 {
+        validatePin(pin)
+        if (bundle.length > MAX_BUNDLE_CHARS) {
+            throw IllegalArgumentException("Ukuran paket Lontar melebihi batas maksimum 1 MiB.")
+        }
+        val parts = bundle.trim().split('.')
+        if (parts.size != 4 || parts[0] != PREFIX) {
+            throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
+        }
+
+        val salt: ByteArray
+        val iv: ByteArray
+        val ciphertext: ByteArray
+        try {
+            salt = b64Decoder.decode(parts[1])
+            iv = b64Decoder.decode(parts[2])
+            ciphertext = b64Decoder.decode(parts[3])
+        } catch (_: IllegalArgumentException) {
+            throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
+        }
+
+        if (salt.size != 16 || iv.size != 12 || ciphertext.size < 16) {
+            throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
+        }
+
+        val plaintextBytes = try {
+            val key = deriveAesKey(pin, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+            cipher.updateAAD(AAD)
+            cipher.doFinal(ciphertext)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
+        }
+
+        val payload = try {
+            gson.fromJson(String(plaintextBytes, Charsets.UTF_8), SyncPayloadV1::class.java)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Payload paket Lontar rusak.")
+        } ?: throw IllegalArgumentException("Payload paket Lontar kosong.")
+
+        if (payload.v != 1) {
+            throw IllegalArgumentException("Versi paket Lontar (v${payload.v}) belum didukung.")
+        }
+        return payload
+    }
+
+    fun toStoredConfig(
+        existing: StoredLontarConfig?,
+        payload: SyncPayloadV1,
+        replaceAll: Boolean
+    ): StoredLontarConfig {
+        val base = if (replaceAll || existing == null) StoredLontarConfig() else existing
+
+        val candidateDefault = canonicalProviderName(payload.defaultProvider)
+        val mergedProviders = base.providers.toMutableMap()
+        payload.providers.forEach { (rawId, entry) ->
+            val canon = canonicalProviderName(rawId)
+            val prev = mergedProviders[canon]
+            val nextKey = entry.apiKey?.trim()?.takeIf { it.isNotEmpty() } ?: prev?.apiKey
+            val rawModel = entry.model?.trim()?.takeIf { it.isNotEmpty() } ?: prev?.model
+            val rawUrl = entry.baseUrl?.trim()?.takeIf { it.isNotEmpty() } ?: prev?.baseUrl
+            val isExplicitOllama = canon == "ollama" && (
+                candidateDefault == "ollama" ||
+                    rawUrl != null ||
+                    rawModel != null ||
+                    nextKey != null ||
+                    prev != null
+                )
+            val nextModel = rawModel ?: if (canon != "ollama" || isExplicitOllama) {
+                StoredLontarConfig.DEFAULT_MODELS[canon]
+            } else {
+                null
+            }
+            val nextUrl = if (canon == "ollama" && !rawUrl.isNullOrBlank()) {
+                normalizeOllamaUrl(rawUrl)
+            } else {
+                rawUrl
+            }
+            if (nextKey != null || nextModel != null || nextUrl != null || prev != null) {
+                mergedProviders[canon] = SyncProviderEntry(nextKey, nextModel, nextUrl)
+            }
+        }
+
+        val mergedCustom = base.customProviders.toMutableMap()
+        payload.customProviders.forEach { (rawId, cp) ->
+            val canon = canonicalProviderName(rawId)
+            val cleanUrl = normalizeCustomBaseUrl(cp.baseUrl)
+            if (canon.isNotEmpty() && cleanUrl.isNotEmpty()) {
+                mergedCustom[canon] = CustomProviderEntry(
+                    name = canon,
+                    baseUrl = cleanUrl,
+                    apiKey = cp.apiKey?.trim()?.takeIf { it.isNotEmpty() },
+                    model = cp.model.trim().ifEmpty { "default-model" }
+                )
+            }
+        }
+
+        val dedupRecent = mutableListOf<RecentModelEntry>()
+        for (item in payload.recentModels + base.recentModels) {
+            val pid = canonicalProviderName(item.providerId)
+            val mid = item.modelId.trim()
+            if (pid.isEmpty() || mid.isEmpty()) continue
+            val exists = dedupRecent.any {
+                it.providerId == pid && it.modelId.equals(mid, ignoreCase = true)
+            }
+            if (!exists) dedupRecent.add(RecentModelEntry(pid, mid))
+        }
+
+        val mergedSynced = base.syncedModels.toMutableMap()
+        payload.syncedModels.forEach { (rawId, models) ->
+            val canon = canonicalProviderName(rawId)
+            val existingModels = mergedSynced[canon].orEmpty()
+            mergedSynced[canon] = (existingModels + models).distinct()
+        }
+
+        val draft = StoredLontarConfig(
+            defaultProvider = base.defaultProvider,
+            providers = mergedProviders,
+            customProviders = mergedCustom,
+            exaApiKey = payload.exaApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: base.exaApiKey,
+            recentModels = dedupRecent.take(8),
+            syncedModels = mergedSynced,
+            lastSyncSource = payload.source,
+            language = base.language,
+            mode = base.mode,
+            autoFailover = base.autoFailover
+        )
+
+        val resolvedDefault = if (
+            candidateDefault.isNotEmpty() && draft.resolveCredentials(candidateDefault) != null
+        ) {
+            candidateDefault
+        } else {
+            draft.providers.keys.firstOrNull { it != "ollama" && draft.resolveCredentials(it) != null }
+                ?: draft.customProviders.keys.firstOrNull()
+                ?: if (draft.resolveCredentials("ollama") != null) "ollama" else null
+                ?: candidateDefault.ifEmpty { "groq" }
+        }
+
+        return draft.copy(defaultProvider = resolvedDefault)
+    }
+
+    fun selectProviderModel(
+        config: StoredLontarConfig,
+        providerId: String,
+        modelId: String
+    ): StoredLontarConfig {
+        val canon = canonicalProviderName(providerId)
+        val cleanModel = modelId.trim().ifEmpty { return config }
+
+        val updatedCustom = config.customProviders.toMutableMap()
+        val updatedProviders = config.providers.toMutableMap()
+
+        val existingCustom = updatedCustom[canon]
+        if (existingCustom != null) {
+            updatedCustom[canon] = existingCustom.copy(
+                baseUrl = normalizeCustomBaseUrl(existingCustom.baseUrl),
+                model = cleanModel
+            )
+        } else {
+            val prev = updatedProviders[canon] ?: SyncProviderEntry()
+            updatedProviders[canon] = prev.copy(model = cleanModel)
+        }
+
+        val nextRecent = listOf(RecentModelEntry(canon, cleanModel)) +
+            config.recentModels.filterNot {
+                canonicalProviderName(it.providerId) == canon &&
+                    it.modelId.equals(cleanModel, ignoreCase = true)
+            }
+
+        return config.copy(
+            defaultProvider = canon,
+            providers = updatedProviders,
+            customProviders = updatedCustom,
+            recentModels = nextRecent.take(8)
+        )
+    }
+}

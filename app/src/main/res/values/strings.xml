@@ -1,10 +1,8 @@
 <resources>
-    <string name="app_name">CRootAgent Mobile</string>
-    <string name="title_remote_agent">Remote Agent Console</string>
-    <string name="hint_enter_prompt">Ketik tugas atau perintah untuk CRootAgent...</string>
+    <string name="app_name">Lontar Mobile</string>
+    <string name="title_remote_agent">Ruang Kerja Seluler Lontar</string>
+    <string name="hint_enter_prompt">Tulis prompt, /compact, atau lampirkan berkas...</string>
+    <string name="hint_locked_prompt">Impor paket lontar1. terlebih dahulu untuk mulai...</string>
     <string name="btn_send">Kirim</string>
-    <string name="dialog_settings">Konfigurasi Remote &amp; API</string>
-    <string name="hitl_title">Konfirmasi Tindakan Destruktif</string>
-    <string name="hitl_approve">Izinkan</string>
-    <string name="hitl_reject">Tolak</string>
+    <string name="dialog_sync_title">Impor Paket Kunci Lontar</string>
 </resources>

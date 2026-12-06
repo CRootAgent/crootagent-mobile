@@ -1,22 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_dark">#0A0E17</color>
-    <color name="bg_card">#162032</color>
-    <color name="bg_input">#060910</color>
-    <color name="border">#223046</color>
-    <color name="primary">#06B6D4</color>
-    <color name="primary_dark">#0891B2</color>
-    <color name="slate_400">#94A3B8</color>
-    <color name="slate_700">#334155</color>
-    <color name="slate_800">#1E293B</color>
-    <color name="slate_900">#0F172A</color>
-    <color name="emerald">#10B981</color>
-    <color name="accent_cyan">#06B6D4</color>
-    <color name="accent_cyan_light">#38BDF8</color>
-    <color name="accent_emerald">#10B981</color>
-    <color name="accent_rust">#F97316</color>
-    <color name="text_primary">#F8FAFC</color>
-    <color name="text_secondary">#94A3B8</color>
-    <color name="white">#FFFFFF</color>
-    <color name="black">#000000</color>
+    <!-- Light Day Mode: Warm Lontar Parchment Paper -->
+    <color name="bg_dark">#FAF7F2</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="bg_card_tonal">#F2ECE2</color>
+    <color name="bg_input">#F4EFE7</color>
+    <color name="topbar_translucent">#D9FAF7F2</color>
+    <color name="border">#E0D8CA</color>
+
+    <!-- Accessible Coral Terracotta + Brass Accents -->
+    <color name="primary">#C85A42</color>
+    <color name="primary_dark">#A94530</color>
+    <color name="primary_container">#FCECE8</color>
+    <color name="primary_border">#E8B5A8</color>
+    <color name="on_primary_container">#571F13</color>
+    <color name="on_primary_ink">#FFFFFF</color>
+
+    <color name="slate_400">#69645A</color>
+    <color name="slate_700">#C7BCAE</color>
+    <color name="slate_800">#FFFFFF</color>
+    <color name="slate_900">#F2ECE2</color>
+
+    <color name="emerald">#C85A42</color>
+    <color name="accent_cyan">#C85A42</color>
+    <color name="accent_cyan_light">#B04832</color>
+    <color name="accent_emerald">#C85A42</color>
+    <color name="accent_rust">#9C6A2A</color>
+
+    <color name="text_primary">#181715</color>
+    <color name="text_secondary">#5E5A52</color>
+    <color name="white">#F5F3EE</color>
+    <color name="black">#111215</color>
 </resources>

@@ -1,5 +1,7 @@
 package com.crootagent.mobile.data.api
 
+import com.crootagent.mobile.data.model.AnthropicMessageRequest
+import com.crootagent.mobile.data.model.AnthropicMessageResponse
 import com.crootagent.mobile.data.model.GeminiRequest
 import com.crootagent.mobile.data.model.GeminiResponse
 import com.crootagent.mobile.data.model.OpenAiChatRequest
@@ -8,17 +10,25 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.Header
 import retrofit2.http.POST
-import retrofit2.http.Path
-import retrofit2.http.Query
 import retrofit2.http.Url
 
 interface GeminiApiService {
-    @POST("v1beta/models/{model}:generateContent")
+    @POST
     suspend fun generateContent(
-        @Path("model") model: String,
-        @Query("key") apiKey: String,
+        @Url url: String,
+        @Header("x-goog-api-key") apiKey: String,
         @Body request: GeminiRequest
     ): Response<GeminiResponse>
+}
+
+interface AnthropicApiService {
+    @POST
+    suspend fun createMessage(
+        @Url url: String,
+        @Header("x-api-key") apiKey: String,
+        @Header("anthropic-version") version: String = "2023-06-01",
+        @Body request: AnthropicMessageRequest
+    ): Response<AnthropicMessageResponse>
 }
 
 interface OpenAiApiService {

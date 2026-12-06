@@ -24,11 +24,27 @@ data class GeminiCandidate(
     val content: GeminiContent?
 )
 
-// OpenAI / Groq / Ollama compatible Models
+// Anthropic Messages API Models
+data class AnthropicMessageRequest(
+    val model: String,
+    @SerializedName("max_tokens") val maxTokens: Int = 2048,
+    val messages: List<OpenAiMessage>
+)
+
+data class AnthropicContentBlock(
+    val type: String? = null,
+    val text: String? = null
+)
+
+data class AnthropicMessageResponse(
+    val content: List<AnthropicContentBlock>?
+)
+
+// OpenAI-compatible Chat API Models
 data class OpenAiChatRequest(
     val model: String,
     val messages: List<OpenAiMessage>,
-    @SerializedName("max_tokens") val maxTokens: Int = 1024,
+    @SerializedName("max_tokens") val maxTokens: Int = 2048,
     val temperature: Double = 0.7
 )
 

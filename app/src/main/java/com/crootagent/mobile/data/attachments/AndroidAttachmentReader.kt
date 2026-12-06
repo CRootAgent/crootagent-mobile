@@ -1,0 +1,153 @@
+package com.crootagent.mobile.data.attachments
+
+import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.provider.OpenableColumns
+import com.crootagent.mobile.data.model.ChatAttachment
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import kotlin.math.min
+
+object AndroidAttachmentReader {
+
+    fun queryDisplayName(resolver: ContentResolver, uri: Uri): String {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                    val name = cursor.getString(idx)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "berkas"
+    }
+
+    fun readUriAsAttachments(resolver: ContentResolver, uri: Uri): List<ChatAttachment> {
+        val name = queryDisplayName(resolver, uri)
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val mime = resolver.getType(uri)?.lowercase().orEmpty()
+
+        if (AttachmentExtractor.TEXT_EXTENSIONS.contains(ext) || mime.startsWith("text/") || mime == "image/svg+xml") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_TEXT_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = bytes.toString(Charsets.UTF_8)
+                )
+            )
+        }
+
+        if (ext == "docx" || mime == "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            val extracted = AttachmentExtractor.extractDocxText(bytes)
+            return listOf(
+                ChatAttachment(
+                    kind = "docx",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = extracted
+                )
+            )
+        }
+
+        val resolvedImageMime = AttachmentExtractor.IMAGE_MIME_BY_EXT[ext]
+            ?: if (mime.startsWith("image/")) mime else null
+        if (resolvedImageMime != null) {
+            val rawBytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_IMAGE_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka gambar '$name'.")
+            val (finalBytes, finalMime) = downscaleImageIfNeeded(rawBytes, resolvedImageMime)
+            return listOf(
+                ChatAttachment(
+                    kind = "image",
+                    name = name,
+                    sizeBytes = rawBytes.size.toLong(),
+                    mimeType = finalMime,
+                    base64Data = Base64.getEncoder().encodeToString(finalBytes)
+                )
+            )
+        }
+
+        if (ext == "pdf" || mime == "application/pdf") {
+            return renderPdfPagesAsAttachments(resolver, uri, name)
+        }
+
+        throw IllegalArgumentException(
+            "Format '$name' belum didukung. Gunakan teks/kode, .docx, PDF (<= 4 halaman visual), atau gambar."
+        )
+    }
+
+    private fun downscaleImageIfNeeded(bytes: ByteArray, mimeType: String): Pair<ByteArray, String> {
+        if (bytes.size <= 1_200_000) return bytes to mimeType
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        if (maxDim <= 0) return bytes to mimeType
+
+        var sampleSize = 1
+        while (maxDim / sampleSize > 1600) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return bytes to mimeType
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        bmp.recycle()
+        return out.toByteArray() to "image/jpeg"
+    }
+
+    private fun renderPdfPagesAsAttachments(
+        resolver: ContentResolver,
+        uri: Uri,
+        fileName: String
+    ): List<ChatAttachment> {
+        val pfd = resolver.openFileDescriptor(uri, "r")
+            ?: throw IllegalArgumentException("Gagal membuka PDF '$fileName'.")
+        val result = mutableListOf<ChatAttachment>()
+        pfd.use { descriptor ->
+            val renderer = PdfRenderer(descriptor)
+            renderer.use { pdf ->
+                val maxPages = min(pdf.pageCount, 4)
+                if (maxPages == 0) {
+                    throw IllegalArgumentException("PDF '$fileName' kosong.")
+                }
+                for (i in 0 until maxPages) {
+                    pdf.openPage(i).use { page ->
+                        val scale = if (page.width > 0) min(1280f / page.width.toFloat(), 2f) else 1.5f
+                        val w = (page.width * scale).toInt().coerceAtLeast(1)
+                        val h = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        Canvas(bitmap).drawColor(Color.WHITE)
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        val out = ByteArrayOutputStream()
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                        bitmap.recycle()
+                        val jpgBytes = out.toByteArray()
+                        result.add(
+                            ChatAttachment(
+                                kind = "image",
+                                name = "$fileName (hal ${i + 1}/$maxPages)",
+                                sizeBytes = jpgBytes.size.toLong(),
+                                mimeType = "image/jpeg",
+                                base64Data = Base64.getEncoder().encodeToString(jpgBytes)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return result
+    }
+}

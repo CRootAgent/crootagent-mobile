@@ -1,100 +1,18 @@
-# CRootAgent Mobile 🦀📱
+# Lontar Mobile
 
-Aplikasi Android native (Kotlin) sebagai remote control dan mobile console untuk **CRootAgent**. Aplikasi ini memungkinkan pengembang memantau repositori, menjalankan perintah shell, dan berinteraksi langsung dengan agent cerdas dari perangkat smartphone.
-
----
+Klien Android native (Kotlin MVVM) untuk ekosistem **Lontar** (`crootagent-mobile`).
 
 ## Fitur Utama
 
-- **Remote Agent Console:** Antarmuka chat interaktif dengan rendering gelembung percakapan berkecepatan tinggi berbasis `RecyclerView` dan `DiffUtil`.
-- **Dukungan Multi-Provider LLM:** Terhubung langsung ke Google Gemini, Groq, OpenAI, maupun instance Ollama lokal melalui pengaturan API terintegrasi.
-- **Tombol Pintas CLI:** Menjalankan perintah rutin dalam satu ketukan (`git status`, `cargo test`, `crootagent models`, `session list`).
-- **Simulasi ReAct Mandiri:** Mode fallback cerdas yang mengevaluasi kebutuhan tool dan alur eksekusi saat bekerja tanpa koneksi API eksternal.
-- **Arsitektur Bersih MVVM:** Memisahkan data layer (`AgentRepository`), domain logic (`AgentViewModel`), dan UI (`MainActivity`, `ChatAdapter`) dengan siklus hidup AndroidX dan Kotlin Coroutines.
-- **Automated CI/CD & Auto-Tagging:** Workflow GitHub Actions otomatis menguji kode, mengompilasi APK (Debug & Release), membuat tag versi git, dan merilis aset APK ke GitHub Releases.
+- **Import-Only Sync (`lontar1.` / `.lontar`):** Android sengaja tidak menyediakan input API key manual. Pengguna mengimpor teks atau berkas `.lontar` yang diekspor dari Lontar CLI maupun Lontar Web menggunakan PIN dekripsi (`PBKDF2-HMAC-SHA256` + `AES-256-GCM`).
+- **Penyimpanan Terenkripsi (`EncryptedSharedPreferences`):** Konfigurasi terimpor disimpan terenkripsi dengan AndroidX `MasterKey` AES256-GCM dan membersihkan penyimpanan plaintext lama secara otomatis.
+- **Multi-Provider Native Streaming & Auto-Failover:** Memanggil langsung Google Gemini (`x-goog-api-key` header), Anthropic Claude, Groq, OpenRouter, DeepSeek, GitHub Models, SambaNova, Mistral, OpenAI, Ollama, serta endpoint OpenAI-compatible kustom lewat OkHttp streaming SSE, pemisahan `<think>`, tombol Hentikan, muat model live (`/models`), dan failover otomatis.
+- **Lampiran Berkas, Multi-Sesi & 12 Bahasa:** Mendukung lampiran `.docx` native (`ZipInputStream`), berkas teks/kode, gambar, serta PDF visual (`PdfRenderer` hingga 4 halaman) dengan dialog konfirmasi konteks `> 16.000` karakter, mode `Build`/`Plan`/`Study`, penyimpanan multi-sesi lokal + `/compact`, format Markdown + tombol salin, dan pilihan 12 bahasa.
 
----
-
-## Arsitektur Aplikasi
-
-```
-crootagent-mobile/
-├── app/
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/crootagent/mobile/
-│   │   │   │   ├── data/
-│   │   │   │   │   ├── api/          # Retrofit endpoints (Gemini, OpenAI)
-│   │   │   │   │   ├── model/        # Data classes (ChatMessage, API schemas)
-│   │   │   │   │   └── repository/   # Repository layer & CLI interpreter
-│   │   │   │   ├── ui/
-│   │   │   │   │   ├── adapter/      # RecyclerView ChatAdapter
-│   │   │   │   │   └── viewmodel/    # MVVM AgentViewModel
-│   │   │   │   └── MainActivity.kt   # Activity utama & dialog konfigurasi
-│   │   │   ├── res/                  # Layouts, vector drawables, colors, themes
-│   │   │   └── AndroidManifest.xml   # Definisi izin INTERNET dan package
-│   │   └── test/java/com/crootagent/mobile/
-│   │       └── AgentViewModelTest.kt # Pengujian unit test berbasis Coroutines
-│   └── build.gradle.kts              # Konfigurasi build module app (compileSdk 34)
-├── .github/workflows/
-│   └── android-release.yml           # CI/CD otomatis untuk build & publikasi APK
-├── build.gradle.kts                  # Root build script
-├── settings.gradle.kts               # Definisi modul
-└── gradlew                           # Gradle wrapper executable
-```
-
----
-
-## Menjalankan Pengujian Unit
-
-Aplikasi dilengkapi unit test terisolasi menggunakan `StandardTestDispatcher` dan `InstantTaskExecutorRule`:
+## Pengujian & Build Lokal
 
 ```bash
-cd crootagent-mobile
-./gradlew test
+./gradlew test assembleDebug
 ```
 
-Hasil test report HTML dapat dilihat di `app/build/reports/tests/testDebugUnitTest/index.html`.
-
----
-
-## Mengompilasi APK Secara Lokal
-
-Pastikan Java 17 dan Android SDK (API 34) terpasang di sistem:
-
-```bash
-# Debug APK
-./gradlew assembleDebug
-
-# Output APK:
-# app/build/outputs/apk/debug/app-debug.apk
-
-# Release APK (Unsigned)
-./gradlew assembleRelease
-
-# Output APK:
-# app/build/outputs/apk/release/app-release-unsigned.apk
-```
-
----
-
-## CI/CD Workflow & Rilis Otomatis
-
-File `.github/workflows/android-release.yml` bekerja dengan mekanisme berikut:
-1. Dipicu setiap ada push ke branch `main`, tag `v*`, atau pull request.
-2. Menggunakan runner Ubuntu dengan Temurin JDK 17.
-3. Menjalankan lint dan unit test (`./gradlew test`).
-4. Mengompilasi debug dan release APK.
-5. Mengunggah artefak build ke sistem GitHub Actions.
-6. Menentukan tag otomatis berbasis format waktu (`v1.0.YYYYMMDDHHMM`) atau tag git yang dikirimkan.
-7. Membuat GitHub Release baru dan melampirkan file APK yang siap diunduh pengguna.
-
----
-
-## Identitas Pengembang
-
-- **Nama:** Ahmad Zakky Nurfauzan
-- **NPM:** 714250028
-- **Program Studi:** Sarjana Terapan Teknik Informatika (D4TI)
-- **Institusi:** Universitas Logistik dan Bisnis Internasional (ULBI), Bandung
-- **Dosen Pembimbing:** Rolly Maulana Awangga, S.T., M.T., CAIP
+Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, Ahmad Zakky Nurfauzan (NIM 714250028) & Izat Ibrahimovic Irawan (NIM 714250024), D4TI ULBI Bandung.

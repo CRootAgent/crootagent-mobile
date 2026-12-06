@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:id="@+id/tvConfigSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            android:background="@drawable/bg_rounded_card"
+            android:padding="12dp"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnSettingsImport"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginBottom="8dp"
+            android:backgroundTint="@color/accent_cyan"
+            android:text="Impor / Sinkronisasi Paket lontar1."
+            android:textColor="@color/black"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnSettingsModels"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Pilih Model &amp; Muat /models"
+            android:textColor="@color/accent_cyan_light" />
+
+        <Button
+            android:id="@+id/btnSettingsLanguage"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Bahasa Antarmuka &amp; AI (12 Bahasa)"
+            android:textColor="@color/text_primary" />
+
+        <CheckBox
+            android:id="@+id/cbAutoFailover"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:minHeight="44dp"
+            android:text="Auto-failover ke provider terimpor lain jika kuota/429 atau gangguan API"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnSettingsExportMd"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Salin Sesi ke Markdown"
+            android:textColor="@color/text_secondary" />
+
+        <Button
+            android:id="@+id/btnSettingsLegal"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Privasi, Ketentuan &amp; Pengembang"
+            android:textColor="@color/text_secondary" />
+
+        <Button
+            android:id="@+id/btnSettingsResetChat"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Kosongkan Percakapan Aktif"
+            android:textColor="@color/text_secondary" />
+
+        <Button
+            android:id="@+id/btnSettingsWipeKeys"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginBottom="8dp"
+            android:text="Hapus Kredensial API Saja"
+            android:textColor="@color/accent_rust" />
+
+        <Button
+            android:id="@+id/btnSettingsWipeAll"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:text="Hapus Semua Data (Kunci + Semua Sesi)"
+            android:textColor="@color/accent_rust" />
+    </LinearLayout>
+</ScrollView>

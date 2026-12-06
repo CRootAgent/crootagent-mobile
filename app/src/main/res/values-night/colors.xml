@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Night Mode: Neutral Carbon Ash + Coral Sand -->
+    <color name="bg_dark">#111215</color>
+    <color name="bg_card">#181A1F</color>
+    <color name="bg_card_tonal">#20232B</color>
+    <color name="bg_input">#0B0C0E</color>
+    <color name="topbar_translucent">#D1111215</color>
+    <color name="border">#2C3039</color>
+
+    <color name="primary">#F2917B</color>
+    <color name="primary_dark">#D97862</color>
+    <color name="primary_container">#3B2420</color>
+    <color name="primary_border">#6E3F35</color>
+    <color name="on_primary_container">#FCDAD2</color>
+    <color name="on_primary_ink">#111215</color>
+
+    <color name="slate_400">#9AA0AC</color>
+    <color name="slate_700">#4D5361</color>
+    <color name="slate_800">#181A1F</color>
+    <color name="slate_900">#111215</color>
+
+    <color name="emerald">#F2917B</color>
+    <color name="accent_cyan">#F2917B</color>
+    <color name="accent_cyan_light">#F9AA97</color>
+    <color name="accent_emerald">#F2917B</color>
+    <color name="accent_rust">#E5C79C</color>
+
+    <color name="text_primary">#F5F3EE</color>
+    <color name="text_secondary">#A6ACB8</color>
+    <color name="white">#F5F3EE</color>
+    <color name="black">#111215</color>
+</resources>
