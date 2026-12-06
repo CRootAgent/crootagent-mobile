@@ -13,7 +13,7 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="16dp"
-        android:background="@color/slate_700" />
+        android:background="@drawable/bg_sheet_handle" />
 
     <TextView
         android:layout_width="wrap_content"

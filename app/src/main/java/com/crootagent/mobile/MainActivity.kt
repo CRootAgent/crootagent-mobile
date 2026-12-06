@@ -1,6 +1,7 @@
 package com.crootagent.mobile
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -15,17 +16,20 @@ import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -78,6 +82,10 @@ class MainActivity : AppCompatActivity() {
     private var pendingPermissionAction: (() -> Unit)? = null
     private var lastMessageCount: Int = 0
     private var currentThemedContext: Context? = null
+    private var lastConfiguredState: Boolean? = null
+    private var lastWelcomeEmptyState: Boolean? = null
+    private val calmInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    private var hideNoticeRunnable: Runnable? = null
 
     private val uiPrefs by lazy { getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE) }
 
@@ -89,11 +97,10 @@ class MainActivity : AppCompatActivity() {
         if (granted) {
             action?.invoke()
         } else {
-            Toast.makeText(
-                this,
+            showFloatingNotice(
                 "Izin ditolak. Aktifkan izin di Pengaturan Aplikasi bila diperlukan.",
-                Toast.LENGTH_LONG
-            ).show()
+                isError = true
+            )
         }
     }
 
@@ -107,13 +114,13 @@ class MainActivity : AppCompatActivity() {
             } ?: ByteArray(0)
             val text = bytes.toString(Charsets.UTF_8).trim()
             if (text.isEmpty()) {
-                Toast.makeText(this, "Berkas kosong.", Toast.LENGTH_SHORT).show()
+                showFloatingNotice("Berkas kosong.", isError = true)
                 return@registerForActivityResult
             }
             activeImportEditBox?.setText(text)
-            Toast.makeText(this, "Berkas dimuat. Masukkan PIN lalu konfirmasi.", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Berkas dimuat. Masukkan PIN lalu konfirmasi.")
         } catch (e: Exception) {
-            Toast.makeText(this, "Gagal membaca berkas: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Gagal membaca berkas: ${e.localizedMessage}", isError = true)
         }
     }
 
@@ -153,7 +160,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Re-apply Light/Night tokens directly in place so device theme switch shows 0ms blank screen (#2)
         val themedCtx = createConfigurationContext(newConfig)
         applyThemeResources(themedCtx, newConfig)
     }
@@ -176,7 +182,7 @@ class MainActivity : AppCompatActivity() {
 
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = bgDark
-        WindowCompat.getInsetsController(window, window.decorView)?.apply {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !isNight
             isAppearanceLightNavigationBars = !isNight
         }
@@ -196,6 +202,10 @@ class MainActivity : AppCompatActivity() {
         binding.tvWelcomeSub.setTextColor(textSecondary)
         binding.ivWelcomeLogo.setImageDrawable(ContextCompat.getDrawable(themedCtx, R.drawable.ic_lontar_mark))
         binding.viewWelcomeGradient.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_welcome_gradient)
+
+        binding.statusBanner.setBackgroundColor(primaryContainer)
+        binding.tvLiveStatus.setTextColor(onPrimaryContainer)
+        binding.btnStopBanner.setTextColor(ContextCompat.getColor(themedCtx, R.color.accent_rust))
 
         binding.inputBar.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_composer_pill)
         binding.etPrompt.setTextColor(textPrimary)
@@ -232,6 +242,10 @@ class MainActivity : AppCompatActivity() {
         binding.etSetupPin.setTextColor(textPrimary)
         binding.etSetupPin.setHintTextColor(textSecondary)
         binding.cbSetupReplace.setTextColor(textSecondary)
+        binding.cbSetupReplace.buttonTintList = ColorStateList.valueOf(primary)
+
+        binding.tvFloatingNotice.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_floating_pill)
+        binding.tvFloatingNotice.setTextColor(textPrimary)
 
         chatAdapter.applyPalette(themedCtx, isNight)
         sessionAdapter.applyPalette(themedCtx)
@@ -254,7 +268,7 @@ class MainActivity : AppCompatActivity() {
         chatAdapter = ChatAdapter { msg ->
             copyToClipboard("Lontar Message", msg.content)
             val lang = viewModel.language.value ?: "id"
-            Toast.makeText(this, LontarI18n.tr(lang, "copied"), Toast.LENGTH_SHORT).show()
+            showFloatingNotice(LontarI18n.tr(lang, "copied"))
         }
 
         val layoutManager = LinearLayoutManager(this).apply {
@@ -278,9 +292,15 @@ class MainActivity : AppCompatActivity() {
             onSelect = { session ->
                 viewModel.switchSession(session.id)
                 binding.drawerLayout.closeDrawer(GravityCompat.START)
+                binding.rvMessages.alpha = 0.45f
+                binding.rvMessages.animate()
+                    .alpha(1f)
+                    .setDuration(260L)
+                    .setInterpolator(calmInterpolator)
+                    .start()
             },
             onRename = { session ->
-                showRenameSessionDialog(session)
+                showRenameSessionSheet(session)
             },
             onDelete = { session ->
                 viewModel.deleteSession(session.id)
@@ -296,7 +316,101 @@ class MainActivity : AppCompatActivity() {
         binding.rvMessages.scrollToPosition(count - 1)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
+    private fun bindCalmPress(vararg views: View) {
+        views.forEach { target ->
+            target.setOnTouchListener { v, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        if (v.isEnabled) {
+                            v.animate()
+                                .scaleX(0.965f)
+                                .scaleY(0.965f)
+                                .setDuration(120L)
+                                .setInterpolator(calmInterpolator)
+                                .start()
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(220L)
+                            .setInterpolator(calmInterpolator)
+                            .start()
+                    }
+                }
+                false
+            }
+        }
+    }
+
+    private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
+
+    private fun hideKeyboard(target: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(target.windowToken, 0)
+    }
+
+    private fun showFloatingNotice(message: String, isError: Boolean = false) {
+        val ctx = currentThemedContext ?: this
+        val view = binding.tvFloatingNotice
+        hideNoticeRunnable?.let { view.removeCallbacks(it) }
+        view.animate().cancel()
+
+        view.background = ContextCompat.getDrawable(ctx, R.drawable.bg_floating_pill)
+        view.setTextColor(
+            ContextCompat.getColor(
+                ctx,
+                if (isError) R.color.danger else R.color.text_primary
+            )
+        )
+        view.text = message
+
+        if (view.visibility != View.VISIBLE) {
+            view.alpha = 0f
+            view.translationY = -dpToPx(14f)
+            view.visibility = View.VISIBLE
+        }
+        view.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(280L)
+            .setInterpolator(calmInterpolator)
+            .start()
+
+        val hideTask = Runnable {
+            view.animate()
+                .alpha(0f)
+                .translationY(-dpToPx(10f))
+                .setDuration(260L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    view.visibility = View.GONE
+                    view.translationY = 0f
+                }
+                .start()
+        }
+        hideNoticeRunnable = hideTask
+        view.postDelayed(hideTask, 2600L)
+    }
+
     private fun setupListeners() {
+        bindCalmPress(
+            binding.btnSetupLanguage,
+            binding.btnSetupPickFile,
+            binding.btnSetupActivate,
+            binding.btnOpenSidebar,
+            binding.btnTopModelSelector,
+            binding.btnCompactChat,
+            binding.btnAttachFile,
+            binding.btnSend,
+            binding.btnNewSession,
+            binding.btnSidebarImport,
+            binding.btnSidebarLanguage,
+            binding.btnSidebarSettings
+        )
+
         binding.btnSetupLanguage.setOnClickListener { showLanguagePickerSheet() }
         binding.btnSetupPickFile.setOnClickListener {
             activeImportEditBox = binding.etSetupBundle
@@ -311,9 +425,11 @@ class MainActivity : AppCompatActivity() {
             viewModel.importBundle(bundle, pin, replace)
                 .onSuccess {
                     binding.etSetupPin.text?.clear()
+                    hideKeyboard(binding.etSetupPin)
+                    showFloatingNotice("Paket kunci berhasil diaktifkan.")
                 }
                 .onFailure { err ->
-                    Toast.makeText(this, err.message ?: "Gagal impor paket.", Toast.LENGTH_LONG).show()
+                    showFloatingNotice(err.message ?: "Gagal impor paket.", isError = true)
                 }
         }
 
@@ -367,9 +483,7 @@ class MainActivity : AppCompatActivity() {
             val realOrNotice = messages.filterNot { it.model == "lontar-locked" }
             val isEmpty = realOrNotice.isEmpty()
 
-            binding.welcomeEmptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
-            binding.viewWelcomeGradient.visibility = if (isEmpty) View.VISIBLE else View.GONE
-            binding.rvMessages.visibility = if (isEmpty) View.GONE else View.VISIBLE
+            animateWelcomePresence(isEmpty)
 
             val grew = messages.size > lastMessageCount
             val atBottom = !binding.rvMessages.canScrollVertically(1)
@@ -407,8 +521,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.isConfigured.observe(this) { ready ->
-            binding.setupOnboardingScroll.visibility = if (ready) View.GONE else View.VISIBLE
-            binding.drawerLayout.visibility = if (ready) View.VISIBLE else View.GONE
+            animateConfiguredTransition(ready)
             binding.etPrompt.isEnabled = ready
             binding.btnAttachFile.isEnabled = ready
             val lang = viewModel.language.value ?: "id"
@@ -418,12 +531,222 @@ class MainActivity : AppCompatActivity() {
         viewModel.isLoading.observe(this) { isLoading ->
             val ready = viewModel.isConfigured.value == true
             val lang = viewModel.language.value ?: "id"
-            binding.statusBanner.visibility = if (isLoading) View.VISIBLE else View.GONE
+            animateStatusBanner(isLoading)
             applyLocalizedChrome(lang, ready, isLoading)
         }
 
         viewModel.statusText.observe(this) { status ->
             binding.tvLiveStatus.text = status
+        }
+    }
+
+    private fun animateConfiguredTransition(ready: Boolean) {
+        val prev = lastConfiguredState
+        lastConfiguredState = ready
+        binding.setupOnboardingScroll.animate().cancel()
+        binding.drawerLayout.animate().cancel()
+
+        if (prev == null) {
+            binding.setupOnboardingScroll.visibility = if (ready) View.GONE else View.VISIBLE
+            binding.drawerLayout.visibility = if (ready) View.VISIBLE else View.GONE
+            val activeView = if (ready) binding.drawerLayout else binding.setupOnboardingScroll
+            activeView.alpha = 0f
+            activeView.animate()
+                .alpha(1f)
+                .setDuration(300L)
+                .setInterpolator(calmInterpolator)
+                .start()
+            return
+        }
+        if (prev == ready) return
+
+        if (ready) {
+            // Setup -> Chat choreographed crossfade & relaxed glide
+            binding.drawerLayout.alpha = 0f
+            binding.drawerLayout.translationY = dpToPx(22f)
+            binding.drawerLayout.visibility = View.VISIBLE
+
+            binding.topBar.alpha = 0f
+            binding.topBar.translationY = -dpToPx(14f)
+            binding.inputBarWrapper.alpha = 0f
+            binding.inputBarWrapper.translationY = dpToPx(20f)
+            binding.welcomeEmptyState.alpha = 0f
+            binding.welcomeEmptyState.translationY = dpToPx(18f)
+            binding.viewWelcomeGradient.alpha = 0f
+
+            binding.setupOnboardingScroll.animate()
+                .alpha(0f)
+                .translationY(-dpToPx(18f))
+                .scaleX(0.985f)
+                .scaleY(0.985f)
+                .setDuration(260L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    binding.setupOnboardingScroll.visibility = View.GONE
+                    binding.setupOnboardingScroll.alpha = 1f
+                    binding.setupOnboardingScroll.translationY = 0f
+                    binding.setupOnboardingScroll.scaleX = 1f
+                    binding.setupOnboardingScroll.scaleY = 1f
+                }
+                .start()
+
+            binding.drawerLayout.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(100L)
+                .setDuration(440L)
+                .setInterpolator(calmInterpolator)
+                .start()
+
+            binding.topBar.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(140L)
+                .setDuration(420L)
+                .setInterpolator(calmInterpolator)
+                .start()
+
+            binding.inputBarWrapper.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(180L)
+                .setDuration(460L)
+                .setInterpolator(calmInterpolator)
+                .start()
+
+            binding.welcomeEmptyState.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(210L)
+                .setDuration(520L)
+                .setInterpolator(calmInterpolator)
+                .start()
+
+            binding.viewWelcomeGradient.animate()
+                .alpha(1f)
+                .setStartDelay(180L)
+                .setDuration(560L)
+                .setInterpolator(calmInterpolator)
+                .start()
+        } else {
+            // Chat -> Setup calm transition (after wiping credentials)
+            binding.setupOnboardingScroll.alpha = 0f
+            binding.setupOnboardingScroll.translationY = dpToPx(16f)
+            binding.setupOnboardingScroll.visibility = View.VISIBLE
+
+            binding.drawerLayout.animate()
+                .alpha(0f)
+                .setDuration(240L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    binding.drawerLayout.visibility = View.GONE
+                    binding.drawerLayout.alpha = 1f
+                }
+                .start()
+
+            binding.setupOnboardingScroll.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(90L)
+                .setDuration(400L)
+                .setInterpolator(calmInterpolator)
+                .start()
+        }
+    }
+
+    private fun animateWelcomePresence(isEmpty: Boolean) {
+        val prev = lastWelcomeEmptyState
+        lastWelcomeEmptyState = isEmpty
+
+        if (prev == null) {
+            binding.welcomeEmptyState.visibility = if (isEmpty) View.VISIBLE else View.GONE
+            binding.viewWelcomeGradient.visibility = if (isEmpty) View.VISIBLE else View.GONE
+            binding.rvMessages.visibility = if (isEmpty) View.GONE else View.VISIBLE
+            return
+        }
+        if (prev == isEmpty) return
+
+        binding.welcomeEmptyState.animate().cancel()
+        binding.viewWelcomeGradient.animate().cancel()
+        binding.rvMessages.animate().cancel()
+
+        if (isEmpty) {
+            binding.rvMessages.visibility = View.GONE
+            binding.welcomeEmptyState.alpha = 0f
+            binding.welcomeEmptyState.translationY = dpToPx(10f)
+            binding.welcomeEmptyState.visibility = View.VISIBLE
+            binding.viewWelcomeGradient.alpha = 0f
+            binding.viewWelcomeGradient.visibility = View.VISIBLE
+
+            binding.welcomeEmptyState.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(380L)
+                .setInterpolator(calmInterpolator)
+                .start()
+            binding.viewWelcomeGradient.animate()
+                .alpha(1f)
+                .setDuration(440L)
+                .setInterpolator(calmInterpolator)
+                .start()
+        } else {
+            binding.rvMessages.alpha = 0f
+            binding.rvMessages.visibility = View.VISIBLE
+            binding.rvMessages.animate()
+                .alpha(1f)
+                .setDuration(300L)
+                .setInterpolator(calmInterpolator)
+                .start()
+
+            binding.welcomeEmptyState.animate()
+                .alpha(0f)
+                .translationY(-dpToPx(8f))
+                .setDuration(240L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    binding.welcomeEmptyState.visibility = View.GONE
+                    binding.welcomeEmptyState.alpha = 1f
+                    binding.welcomeEmptyState.translationY = 0f
+                }
+                .start()
+            binding.viewWelcomeGradient.animate()
+                .alpha(0f)
+                .setDuration(240L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    binding.viewWelcomeGradient.visibility = View.GONE
+                    binding.viewWelcomeGradient.alpha = 1f
+                }
+                .start()
+        }
+    }
+
+    private fun animateStatusBanner(isLoading: Boolean) {
+        val banner = binding.statusBanner
+        banner.animate().cancel()
+        if (isLoading) {
+            if (banner.visibility != View.VISIBLE) {
+                banner.alpha = 0f
+                banner.translationY = -dpToPx(8f)
+                banner.visibility = View.VISIBLE
+            }
+            banner.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(260L)
+                .setInterpolator(calmInterpolator)
+                .start()
+        } else if (banner.visibility == View.VISIBLE) {
+            banner.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .setInterpolator(calmInterpolator)
+                .withEndAction {
+                    banner.visibility = View.GONE
+                    banner.alpha = 1f
+                    banner.translationY = 0f
+                }
+                .start()
         }
     }
 
@@ -459,7 +782,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 parsed.addAll(AndroidAttachmentReader.readUriAsAttachments(contentResolver, uri))
             } catch (e: Exception) {
-                Toast.makeText(this, e.message ?: "Gagal membaca lampiran.", Toast.LENGTH_LONG).show()
+                showFloatingNotice(e.message ?: "Gagal membaca lampiran.", isError = true)
             }
         }
         if (parsed.isNotEmpty()) {
@@ -489,6 +812,72 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun createLontarBottomSheet(layoutRes: Int, expanded: Boolean = false): Pair<BottomSheetDialog, View> {
+        val themedCtx = currentThemedContext ?: this
+        val sheet = BottomSheetDialog(themedCtx, R.style.ThemeOverlay_Lontar_BottomSheet)
+        if (expanded) {
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        sheet.behavior.skipCollapsed = true
+        val view = LayoutInflater.from(themedCtx).inflate(layoutRes, null)
+        sheet.setContentView(view)
+
+        sheet.window?.apply {
+            val isNight = isNightConfig(themedCtx.resources.configuration)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            statusBarColor = android.graphics.Color.TRANSPARENT
+            navigationBarColor = ContextCompat.getColor(themedCtx, R.color.bg_card)
+            WindowCompat.getInsetsController(this, decorView).apply {
+                isAppearanceLightStatusBars = !isNight
+                isAppearanceLightNavigationBars = !isNight
+            }
+        }
+        return sheet to view
+    }
+
+    private fun showConfirmSheet(
+        iconRes: Int,
+        title: String,
+        message: String,
+        confirmLabel: String,
+        destructive: Boolean = false,
+        cancelLabel: String = "Batal",
+        onConfirm: () -> Unit
+    ) {
+        val themedCtx = currentThemedContext ?: this
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_confirm_dialog)
+
+        val ivIcon = view.findViewById<ImageView>(R.id.ivConfirmIcon)
+        val tvTitle = view.findViewById<TextView>(R.id.tvConfirmTitle)
+        val tvMessage = view.findViewById<TextView>(R.id.tvConfirmMessage)
+        val btnCancel = view.findViewById<MaterialButton>(R.id.btnConfirmCancel)
+        val btnAction = view.findViewById<MaterialButton>(R.id.btnConfirmAction)
+        val iconBox = view.findViewById<View>(R.id.confirmIconContainer)
+
+        ivIcon.setImageResource(iconRes)
+        if (destructive) {
+            iconBox.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(themedCtx, R.color.danger_container))
+            ivIcon.imageTintList = ColorStateList.valueOf(ContextCompat.getColor(themedCtx, R.color.danger))
+            btnAction.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(themedCtx, R.color.danger))
+            btnAction.setTextColor(ContextCompat.getColor(themedCtx, R.color.on_primary_ink))
+        } else {
+            btnAction.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(themedCtx, R.color.primary))
+            btnAction.setTextColor(ContextCompat.getColor(themedCtx, R.color.on_primary_ink))
+        }
+
+        tvTitle.text = title
+        tvMessage.text = message
+        btnCancel.text = cancelLabel
+        btnAction.text = confirmLabel
+
+        btnCancel.setOnClickListener { sheet.dismiss() }
+        btnAction.setOnClickListener {
+            sheet.dismiss()
+            onConfirm()
+        }
+        sheet.show()
+    }
+
     private fun submitMessage() {
         val prompt = binding.etPrompt.text?.toString().orEmpty()
         val hasAtt = viewModel.attachments.value.orEmpty().isNotEmpty()
@@ -496,17 +885,16 @@ class MainActivity : AppCompatActivity() {
 
         if (viewModel.shouldConfirmAttachments(prompt)) {
             val (chars, tokens) = viewModel.estimateAttachmentStats(prompt)
-            AlertDialog.Builder(this)
-                .setTitle("Konfirmasi Pemakaian Token Lampiran")
-                .setMessage(
-                    "Lampiran + prompt berjumlah $chars karakter (~$tokens token). Pengiriman konteks besar memakan kuota API lebih cepat. Lanjutkan?"
-                )
-                .setPositiveButton("Tetap Kirim") { _, _ ->
-                    viewModel.sendMessage(prompt)
-                    binding.etPrompt.text?.clear()
-                }
-                .setNegativeButton("Batal", null)
-                .show()
+            showConfirmSheet(
+                iconRes = R.drawable.ic_file_doc,
+                title = "Konfirmasi Pemakaian Token Lampiran",
+                message = "Lampiran + prompt berjumlah $chars karakter (~$tokens token). Pengiriman konteks besar memakan kuota API lebih cepat. Lanjutkan?",
+                confirmLabel = "Tetap Kirim",
+                destructive = false
+            ) {
+                viewModel.sendMessage(prompt)
+                binding.etPrompt.text?.clear()
+            }
             return
         }
 
@@ -514,30 +902,36 @@ class MainActivity : AppCompatActivity() {
         binding.etPrompt.text?.clear()
     }
 
-    private fun showRenameSessionDialog(session: ChatSession) {
-        val ctx = currentThemedContext ?: this
-        val input = EditText(this).apply {
-            setText(session.title)
-            setSelection(session.title.length)
-            background = ContextCompat.getDrawable(ctx, R.drawable.bg_search_bar)
-            setPadding(36, 28, 36, 28)
-            setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+    private fun showRenameSessionSheet(session: ChatSession) {
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_rename_session, expanded = true)
+        val input = view.findViewById<EditText>(R.id.etRenameSessionTitle)
+        val btnCancel = view.findViewById<MaterialButton>(R.id.btnRenameCancel)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnRenameSave)
+
+        input.setText(session.title)
+        input.setSelection(session.title.length)
+
+        fun commitRename() {
+            viewModel.renameSession(session.id, input.text?.toString().orEmpty())
+            hideKeyboard(input)
+            sheet.dismiss()
+            showFloatingNotice("Nama sesi diperbarui.")
         }
-        val wrap = LinearLayout(this).apply {
-            setPadding(48, 24, 48, 8)
-            addView(input, LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
+
+        btnCancel.setOnClickListener {
+            hideKeyboard(input)
+            sheet.dismiss()
         }
-        AlertDialog.Builder(this)
-            .setTitle("Ubah Nama Sesi")
-            .setView(wrap)
-            .setPositiveButton("Simpan") { _, _ ->
-                viewModel.renameSession(session.id, input.text?.toString().orEmpty())
+        btnSave.setOnClickListener { commitRename() }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                commitRename()
+                true
+            } else {
+                false
             }
-            .setNegativeButton("Batal", null)
-            .show()
+        }
+        sheet.show()
     }
 
     private fun runWithRuntimePermission(
@@ -550,15 +944,16 @@ class MainActivity : AppCompatActivity() {
             onGranted()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(rationaleTitle)
-            .setMessage(rationaleMessage)
-            .setPositiveButton("Izinkan") { _, _ ->
-                pendingPermissionAction = onGranted
-                requestPermissionLauncher.launch(permission)
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        showConfirmSheet(
+            iconRes = R.drawable.ic_shield,
+            title = rationaleTitle,
+            message = rationaleMessage,
+            confirmLabel = "Izinkan",
+            destructive = false
+        ) {
+            pendingPermissionAction = onGranted
+            requestPermissionLauncher.launch(permission)
+        }
     }
 
     private fun launchFilePickerWithPermission(onProceed: () -> Unit) {
@@ -575,22 +970,20 @@ class MainActivity : AppCompatActivity() {
             onProceed()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Izin Akses File Dokumen")
-            .setMessage("Lontar hanya mengakses dokumen yang Anda pilih sendiri melalui pemilih berkas Android.")
-            .setPositiveButton("Izinkan Pilih File") { _, _ ->
-                uiPrefs.edit().putBoolean(KEY_FILE_PERM_ACK, true).apply()
-                onProceed()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        showConfirmSheet(
+            iconRes = R.drawable.ic_folder,
+            title = "Izin Akses File Dokumen",
+            message = "Lontar hanya mengakses dokumen yang Anda pilih sendiri melalui pemilih berkas Android.",
+            confirmLabel = "Izinkan Pilih File",
+            destructive = false
+        ) {
+            uiPrefs.edit().putBoolean(KEY_FILE_PERM_ACK, true).apply()
+            onProceed()
+        }
     }
 
     private fun showAttachSourceSheet() {
-        val themedCtx = currentThemedContext ?: this
-        val sheet = BottomSheetDialog(themedCtx)
-        val view = LayoutInflater.from(themedCtx).inflate(R.layout.sheet_attach_source, null)
-        sheet.setContentView(view)
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_attach_source)
 
         view.findViewById<View>(R.id.optionCamera).setOnClickListener {
             sheet.dismiss()
@@ -637,16 +1030,12 @@ class MainActivity : AppCompatActivity() {
             pendingCameraUri = uri
             takeCameraPhoto.launch(uri)
         } catch (e: Exception) {
-            Toast.makeText(this, "Gagal membuka kamera: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Gagal membuka kamera: ${e.localizedMessage}", isError = true)
         }
     }
 
     private fun showSettingsSheet() {
-        val themedCtx = currentThemedContext ?: this
-        val sheet = BottomSheetDialog(themedCtx)
-        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        val view = LayoutInflater.from(themedCtx).inflate(R.layout.sheet_settings, null)
-        sheet.setContentView(view)
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_settings, expanded = true)
 
         val tvSummary = view.findViewById<TextView>(R.id.tvConfigSummary)
         val tvModelSub = view.findViewById<TextView>(R.id.tvSettingsActiveModelSub)
@@ -683,16 +1072,17 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.rowSettingsExportMd).setOnClickListener {
             copyToClipboard("Lontar Session Markdown", viewModel.exportCurrentSessionMarkdown())
-            Toast.makeText(this, "Sesi disalin dalam format Markdown.", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Sesi disalin dalam format Markdown.")
             sheet.dismiss()
         }
         view.findViewById<View>(R.id.rowSettingsLegal).setOnClickListener {
             sheet.dismiss()
-            showPrivacyAndLegalDialog()
+            showPrivacyAndLegalSheet()
         }
         view.findViewById<View>(R.id.rowSettingsResetChat).setOnClickListener {
             viewModel.clearMessages()
             sheet.dismiss()
+            showFloatingNotice("Percakapan aktif dikosongkan.")
         }
         view.findViewById<View>(R.id.rowSettingsWipeKeys).setOnClickListener {
             sheet.dismiss()
@@ -708,16 +1098,14 @@ class MainActivity : AppCompatActivity() {
 
     private fun showLanguagePickerSheet() {
         val themedCtx = currentThemedContext ?: this
-        val sheet = BottomSheetDialog(themedCtx)
-        val view = LayoutInflater.from(themedCtx).inflate(R.layout.sheet_language_picker, null)
-        sheet.setContentView(view)
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_language_picker, expanded = true)
 
         val currentCode = LontarI18n.normalizeCode(viewModel.language.value)
         val rv = view.findViewById<RecyclerView>(R.id.rvLanguages)
         rv.layoutManager = LinearLayoutManager(themedCtx)
         rv.adapter = LanguageAdapter(LontarI18n.LANGUAGES, currentCode) { chosen ->
             viewModel.selectLanguage(chosen.code)
-            Toast.makeText(this, "Bahasa: ${chosen.nativeName}", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Bahasa: ${chosen.nativeName}")
             sheet.dismiss()
         }
 
@@ -725,11 +1113,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showImportBundleSheet() {
-        val themedCtx = currentThemedContext ?: this
-        val sheet = BottomSheetDialog(themedCtx)
-        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        val view = LayoutInflater.from(themedCtx).inflate(R.layout.dialog_import_bundle, null)
-        sheet.setContentView(view)
+        val (sheet, view) = createLontarBottomSheet(R.layout.dialog_import_bundle, expanded = true)
 
         val tvStatus = view.findViewById<TextView>(R.id.tvSyncStatus)
         val btnPick = view.findViewById<MaterialButton>(R.id.btnPickLontarFile)
@@ -757,11 +1141,12 @@ class MainActivity : AppCompatActivity() {
             val replace = cbReplace.isChecked
             viewModel.importBundle(bundle, pin, replace)
                 .onSuccess {
-                    Toast.makeText(this, "Paket kunci aktif.", Toast.LENGTH_SHORT).show()
+                    hideKeyboard(etPin)
                     sheet.dismiss()
+                    showFloatingNotice("Paket kunci aktif.")
                 }
                 .onFailure { err ->
-                    Toast.makeText(this, err.message ?: "Gagal impor paket.", Toast.LENGTH_LONG).show()
+                    showFloatingNotice(err.message ?: "Gagal impor paket.", isError = true)
                 }
         }
         sheet.setOnDismissListener { activeImportEditBox = null }
@@ -769,29 +1154,53 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showModelSwitcherTopSheet() {
-        val cfg = viewModel.storedConfig.value
-        if (cfg == null || !cfg.hasAnyConfiguredProvider()) {
+        val initialCfg = viewModel.storedConfig.value
+        if (initialCfg == null || !initialCfg.hasAnyConfiguredProvider()) {
             showImportBundleSheet()
             return
         }
 
-        val allChoices = buildModelChoices(cfg)
-        if (allChoices.isEmpty()) {
+        var currentChoices = buildModelChoices(initialCfg)
+        if (currentChoices.isEmpty()) {
             showImportBundleSheet()
             return
         }
 
         val themedCtx = currentThemedContext ?: this
+        val isNight = isNightConfig(themedCtx.resources.configuration)
         val dialog = Dialog(themedCtx, R.style.ThemeOverlay_Lontar_TopSheet)
         val view = LayoutInflater.from(themedCtx).inflate(R.layout.sheet_model_picker, null)
         dialog.setContentView(view)
         dialog.setCanceledOnTouchOutside(true)
 
+        val bgCard = ContextCompat.getColor(themedCtx, R.color.bg_card)
+        val bgDark = ContextCompat.getColor(themedCtx, R.color.bg_dark)
+
         dialog.window?.apply {
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT)
             setGravity(Gravity.TOP or Gravity.FILL_HORIZONTAL)
             @Suppress("DEPRECATION")
+            clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            statusBarColor = bgCard
+            navigationBarColor = bgDark
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+            WindowCompat.getInsetsController(this, decorView).apply {
+                isAppearanceLightStatusBars = !isNight
+                isAppearanceLightNavigationBars = !isNight
+            }
+            @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+
+        val sheetRoot = view.findViewById<View>(R.id.sheetModelRoot)
+        val basePadH = sheetRoot.paddingLeft
+        val basePadBottom = sheetRoot.paddingBottom
+        val extraTop = dpToPx(14f).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(sheetRoot) { v, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(basePadH, sysBars.top + extraTop, basePadH, basePadBottom)
+            insets
         }
 
         val btnRefresh = view.findViewById<MaterialButton>(R.id.btnSheetLoadModels)
@@ -799,11 +1208,37 @@ class MainActivity : AppCompatActivity() {
         val chipGroup = view.findViewById<ChipGroup>(R.id.chipGroupProviders)
         val rv = view.findViewById<RecyclerView>(R.id.rvModelChoices)
 
+        val chipStates = arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf()
+        )
+        val chipBgColors = ColorStateList(
+            chipStates,
+            intArrayOf(
+                ContextCompat.getColor(themedCtx, R.color.primary_container),
+                ContextCompat.getColor(themedCtx, R.color.bg_card_tonal)
+            )
+        )
+        val chipStrokeColors = ColorStateList(
+            chipStates,
+            intArrayOf(
+                ContextCompat.getColor(themedCtx, R.color.primary),
+                ContextCompat.getColor(themedCtx, R.color.border)
+            )
+        )
+        val chipTextColors = ColorStateList(
+            chipStates,
+            intArrayOf(
+                ContextCompat.getColor(themedCtx, R.color.on_primary_container),
+                ContextCompat.getColor(themedCtx, R.color.text_primary)
+            )
+        )
+
         var selectedFilter = "Semua"
         var currentQuery = ""
         val adapter = ModelChoiceAdapter { choice ->
             viewModel.selectProviderModel(choice.providerId, choice.modelId)
-            Toast.makeText(this, "Aktif: ${choice.modelId} (${choice.providerId})", Toast.LENGTH_SHORT).show()
+            showFloatingNotice("Aktif: ${choice.modelId} (${choice.providerId})")
             dialog.dismiss()
         }
         rv.layoutManager = LinearLayoutManager(themedCtx)
@@ -811,7 +1246,7 @@ class MainActivity : AppCompatActivity() {
 
         fun applyFilter() {
             val q = currentQuery.trim().lowercase()
-            val filtered = allChoices.filter { item ->
+            val filtered = currentChoices.filter { item ->
                 val matchesChip = when (selectedFilter) {
                     "Semua" -> true
                     "Recent" -> item.group == "Recent"
@@ -825,18 +1260,29 @@ class MainActivity : AppCompatActivity() {
             adapter.submitChoices(filtered)
         }
 
-        val filterLabels = listOf("Semua", "Recent") + allChoices.map { it.providerId }.distinct()
-        filterLabels.forEachIndexed { idx, label ->
-            val chip = Chip(themedCtx).apply {
-                text = label
-                isCheckable = true
-                isChecked = idx == 0
-                setOnClickListener {
-                    selectedFilter = label
-                    applyFilter()
-                }
+        fun rebuildChips() {
+            chipGroup.removeAllViews()
+            val filterLabels = listOf("Semua", "Recent") + currentChoices.map { it.providerId }.distinct()
+            if (!filterLabels.contains(selectedFilter)) {
+                selectedFilter = "Semua"
             }
-            chipGroup.addView(chip)
+            filterLabels.forEach { label ->
+                val chip = Chip(themedCtx).apply {
+                    text = label
+                    isCheckable = true
+                    isCheckedIconVisible = false
+                    isChecked = label == selectedFilter
+                    chipBackgroundColor = chipBgColors
+                    chipStrokeColor = chipStrokeColors
+                    chipStrokeWidth = dpToPx(1f)
+                    setTextColor(chipTextColors)
+                    setOnClickListener {
+                        selectedFilter = label
+                        applyFilter()
+                    }
+                }
+                chipGroup.addView(chip)
+            }
         }
 
         etSearch.addTextChangedListener(object : TextWatcher {
@@ -849,21 +1295,25 @@ class MainActivity : AppCompatActivity() {
         })
 
         btnRefresh.setOnClickListener {
+            val latestCfg = viewModel.storedConfig.value ?: initialCfg
             btnRefresh.isEnabled = false
             btnRefresh.text = "Memuat..."
-            viewModel.refreshModels(cfg.defaultProvider) { res ->
+            viewModel.refreshModels(latestCfg.defaultProvider) { res ->
                 btnRefresh.isEnabled = true
                 btnRefresh.text = "Muat /models"
                 res.onSuccess { list ->
-                    Toast.makeText(this, "${list.size} model dimuat dari ${cfg.defaultProvider}.", Toast.LENGTH_SHORT).show()
-                    dialog.dismiss()
-                    showModelSwitcherTopSheet()
+                    val refreshedCfg = viewModel.storedConfig.value ?: latestCfg
+                    currentChoices = buildModelChoices(refreshedCfg)
+                    rebuildChips()
+                    applyFilter()
+                    showFloatingNotice("${list.size} model dimuat dari ${refreshedCfg.defaultProvider}.")
                 }.onFailure { err ->
-                    Toast.makeText(this, "Gagal muat /models: ${err.message}", Toast.LENGTH_LONG).show()
+                    showFloatingNotice("Gagal muat /models: ${err.message}", isError = true)
                 }
             }
         }
 
+        rebuildChips()
         applyFilter()
         dialog.show()
     }
@@ -911,44 +1361,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun confirmWipeCredentials() {
-        AlertDialog.Builder(this)
-            .setTitle("Hapus Kredensial Lokal?")
-            .setMessage("Semua API key dan endpoint terimpor akan dihapus dari perangkat ini sampai Anda mengimpor ulang paket lontar1.")
-            .setPositiveButton("Hapus") { _, _ ->
-                viewModel.clearCredentials()
-                Toast.makeText(this, "Kredensial dihapus.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        showConfirmSheet(
+            iconRes = R.drawable.ic_shield,
+            title = "Hapus Kredensial Lokal?",
+            message = "Semua API key dan endpoint terimpor akan dihapus dari perangkat ini sampai Anda mengimpor ulang paket lontar1.",
+            confirmLabel = "Hapus Kunci",
+            destructive = true
+        ) {
+            viewModel.clearCredentials()
+            showFloatingNotice("Kredensial dihapus.")
+        }
     }
 
     private fun confirmWipeAllLocalData() {
-        AlertDialog.Builder(this)
-            .setTitle("Hapus Semua Data Lokal?")
-            .setMessage("Semua API key terenkripsi dan seluruh riwayat sesi percakapan akan dihapus permanen dari perangkat ini.")
-            .setPositiveButton("Hapus Total") { _, _ ->
-                viewModel.clearAllLocalData()
-                Toast.makeText(this, "Seluruh kunci dan sesi dihapus.", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Batal", null)
-            .show()
+        showConfirmSheet(
+            iconRes = R.drawable.ic_close,
+            title = "Hapus Semua Data Lokal?",
+            message = "Semua API key terenkripsi dan seluruh riwayat sesi percakapan akan dihapus permanen dari perangkat ini.",
+            confirmLabel = "Hapus Total",
+            destructive = true
+        ) {
+            viewModel.clearAllLocalData()
+            showFloatingNotice("Seluruh kunci dan sesi dihapus.")
+        }
     }
 
-    private fun showPrivacyAndLegalDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("Privasi, Ketentuan & Pengembang")
-            .setMessage(
-                "Privasi:\n" +
-                    "- Lontar Mobile tidak memiliki server akun, analitik, atau iklan.\n" +
-                    "- Kunci API hanya diimpor lewat lontar1. dan disimpan di EncryptedSharedPreferences.\n" +
-                    "- Prompt dan lampiran dikirim langsung dari perangkat via HTTPS/OkHttp ke provider pilihan Anda.\n\n" +
-                    "Ketentuan & Pengembang:\n" +
-                    "- Lisensi open-source GNU GPL-3.0, gratis tanpa biaya tersembunyi.\n" +
-                    "- Penggunaan kuota API tunduk pada syarat usia & biaya provider masing-masing.\n" +
-                    "- Proyek 2 D4TI ULBI Bandung 2026 (Ahmad Zakky Nurfauzan, NIM 714250028 & Izat Ibrahimovic Irawan, NIM 714250024)."
-            )
-            .setPositiveButton("Tutup", null)
-            .show()
+    private fun showPrivacyAndLegalSheet() {
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_legal, expanded = true)
+        view.findViewById<MaterialButton>(R.id.btnLegalClose).setOnClickListener {
+            sheet.dismiss()
+        }
+        sheet.show()
     }
 
     private fun copyToClipboard(label: String, text: String) {

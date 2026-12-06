@@ -14,7 +14,7 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="16dp"
-        android:background="@color/slate_700" />
+        android:background="@drawable/bg_sheet_handle" />
 
     <TextView
         android:id="@+id/tvAttachTitle"
@@ -50,6 +50,7 @@
             android:background="@drawable/bg_m3_card"
             android:clickable="true"
             android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="18dp">
@@ -80,6 +81,7 @@
             android:background="@drawable/bg_m3_card"
             android:clickable="true"
             android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="18dp">
@@ -110,6 +112,7 @@
             android:background="@drawable/bg_m3_card"
             android:clickable="true"
             android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingVertical="18dp">

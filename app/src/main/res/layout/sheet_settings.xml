@@ -18,7 +18,7 @@
             android:layout_height="4dp"
             android:layout_gravity="center_horizontal"
             android:layout_marginBottom="16dp"
-            android:background="@color/slate_700" />
+            android:background="@drawable/bg_sheet_handle" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -81,6 +81,7 @@
                 android:layout_height="52dp"
                 android:clickable="true"
                 android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -112,6 +113,7 @@
                 android:layout_height="56dp"
                 android:clickable="true"
                 android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -157,6 +159,7 @@
                 android:layout_height="56dp"
                 android:clickable="true"
                 android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
@@ -307,9 +310,10 @@
                 android:layout_height="48dp"
                 android:clickable="true"
                 android:focusable="true"
+                android:foreground="?attr/selectableItemBackground"
                 android:gravity="center_vertical"
                 android:text="Hapus Semua Data Lokal"
-                android:textColor="#F87171"
+                android:textColor="@color/danger"
                 android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>

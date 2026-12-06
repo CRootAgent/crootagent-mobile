@@ -14,7 +14,7 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginBottom="16dp"
-        android:background="@color/slate_700" />
+        android:background="@drawable/bg_sheet_handle" />
 
     <TextView
         android:layout_width="wrap_content"
@@ -75,14 +75,15 @@
         android:textColorHint="@color/text_secondary"
         android:textSize="14sp" />
 
-    <CheckBox
+    <com.google.android.material.checkbox.MaterialCheckBox
         android:id="@+id/cbReplaceExisting"
         android:layout_width="match_parent"
         android:layout_height="44dp"
         android:layout_marginBottom="10dp"
         android:text="Ganti seluruh kunci tersimpan di perangkat ini"
         android:textColor="@color/text_secondary"
-        android:textSize="13sp" />
+        android:textSize="13sp"
+        app:buttonTint="@color/primary" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfirmImport"

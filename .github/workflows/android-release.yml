@@ -34,68 +34,70 @@ jobs:
       - name: Grant Execute Permission to Gradlew
         run: chmod +x gradlew
 
+      - name: Extract App Version
+        id: version
+        run: |
+          VER=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v${VER}"
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "ver=${VER}" >> $GITHUB_OUTPUT
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+
       - name: Run Unit Tests
         run: ./gradlew test --stacktrace
 
       - name: Build Debug & Release APK
         run: ./gradlew assembleDebug assembleRelease --stacktrace
 
-      - name: Upload Debug APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: crootagent-mobile-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Upload Release APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: crootagent-mobile-release
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-
-      - name: Determine Version Tag
-        id: get_version
+      - name: Prepare Release APKs & Checksums
         run: |
-          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          else
-            TIMESTAMP=$(date +'%Y%m%d%H%M')
-            TAG="v1.0.${TIMESTAMP}"
-          fi
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          mkdir -p release-assets
+          cp "app/build/outputs/apk/debug/lontar-v${{ steps.version.outputs.ver }}.apk" release-assets/
+          cp "app/build/outputs/apk/release/lontar-v${{ steps.version.outputs.ver }}-unsigned.apk" release-assets/
+          cd release-assets
+          sha256sum "lontar-v${{ steps.version.outputs.ver }}.apk" > "lontar-v${{ steps.version.outputs.ver }}.apk.sha256"
+          sha256sum "lontar-v${{ steps.version.outputs.ver }}-unsigned.apk" > "lontar-v${{ steps.version.outputs.ver }}-unsigned.apk.sha256"
+          ls -la
 
-      - name: Create Git Tag (for main push)
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: lontar-mobile-${{ steps.version.outputs.tag }}
+          path: release-assets/*
+
+      - name: Create or Update Git Tag
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git tag -f ${{ steps.get_version.outputs.tag }}
-          git push origin ${{ steps.get_version.outputs.tag }} || true
+          git tag -f "${{ steps.version.outputs.tag }}"
+          git push -f origin "${{ steps.version.outputs.tag }}" || true
 
       - name: Publish GitHub Release with APK Assets
         if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.get_version.outputs.tag }}
-          name: "CRootAgent Mobile Release ${{ steps.get_version.outputs.tag }}"
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "Lontar Mobile ${{ steps.version.outputs.tag }}"
           draft: false
           prerelease: false
-          files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release-unsigned.apk
+          files: release-assets/*
           body: |
-            ## CRootAgent Mobile Android Release 🦀📱
-            
-            Automated CI/CD build for CRootAgent Mobile application.
-            
-            ### Included Assets
-            - `app-debug.apk`: Ready-to-install development build with debug logging.
-            - `app-release-unsigned.apk`: Production build asset.
-            
-            ### Features
-            - Native Android Material Design UI with dark developer aesthetic.
-            - Remote Agent Chat Console with auto-scroll and model metadata badges.
-            - One-tap quick commands (`git status`, `cargo test`, `crootagent models`, `session list`).
-            - Multi-LLM provider client supporting Google Gemini, Groq, OpenAI, and Ollama.
-            - Persistent settings for API credentials and active model selection.
+            ## Lontar Mobile ${{ steps.version.outputs.tag }}
+
+            Klien native Android untuk ekosistem Lontar (CRootAgent) oleh Ahmad Zakky Nurfauzan (NPM: 714250028) & Izat Ibrahimovic Irawan (NPM: 714250024), D4TI ULBI Bandung.
+
+            ### Aset Rilis
+            - `lontar-v${{ steps.version.outputs.ver }}.apk`: APK siap pasang langsung di perangkat Android.
+            - `lontar-v${{ steps.version.outputs.ver }}-unsigned.apk`: APK build rilis untuk penandatanganan keystore.
+            - Berkas `.sha256`: Checksum verifikasi integritas APK.
+
+            ### Fitur Utama
+            - Material You dengan sinkronisasi tema terang/gelap sistem Android tanpa reload layar kosong.
+            - Setup awal impor paket terenkripsi `lontar1.` (AES-256-GCM) ke `EncryptedSharedPreferences`.
+            - Pilihan lampiran kamera, galeri, serta dokumen (`.docx`, PDF visual <=4 halaman, kode) dengan guard izin.
+            - Auto-failover antar provider impor (termasuk DeepSeek & endpoint kustom) & 12 bahasa antarmuka.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

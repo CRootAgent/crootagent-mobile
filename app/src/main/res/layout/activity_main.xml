@@ -149,14 +149,15 @@
                     android:textColorHint="@color/text_secondary"
                     android:textSize="14sp" />
 
-                <CheckBox
+                <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/cbSetupReplace"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="14dp"
                     android:text="Timpa kredensial lama jika ada"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    app:buttonTint="@color/primary" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSetupActivate"
@@ -565,4 +566,23 @@
             </LinearLayout>
         </LinearLayout>
     </androidx.drawerlayout.widget.DrawerLayout>
+
+    <!-- In-app Floating Status Notice Pill (replaces stock gray system Toast) -->
+    <TextView
+        android:id="@+id/tvFloatingNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginHorizontal="20dp"
+        android:layout_marginTop="66dp"
+        android:background="@drawable/bg_floating_pill"
+        android:elevation="6dp"
+        android:gravity="center"
+        android:maxWidth="340dp"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="10dp"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 </FrameLayout>

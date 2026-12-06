@@ -29,6 +29,8 @@
 
     <color name="text_primary">#181715</color>
     <color name="text_secondary">#5E5A52</color>
+    <color name="danger">#C62828</color>
+    <color name="danger_container">#FDECEC</color>
     <color name="white">#F5F3EE</color>
     <color name="black">#111215</color>
 </resources>

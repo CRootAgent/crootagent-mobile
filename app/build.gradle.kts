@@ -11,8 +11,8 @@ android {
         applicationId = "com.crootagent.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 13
+        versionName = "1.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,7 +28,19 @@ android {
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+        }
+    }
+
+    applicationVariants.all {
+        val buildTypeName = buildType.name
+        val ver = versionName ?: "1.3"
+        outputs.all {
+            val out = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            out.outputFileName = if (buildTypeName == "release") {
+                "lontar-v${ver}-unsigned.apk"
+            } else {
+                "lontar-v${ver}.apk"
+            }
         }
     }
 

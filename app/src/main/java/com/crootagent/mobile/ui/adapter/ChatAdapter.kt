@@ -39,6 +39,8 @@ class ChatAdapter(
     private var cachedInputBg: Int = 0
     private var cachedAccentRust: Int = 0
     private var hasPalette: Boolean = false
+    private var lastAnimatedPosition: Int = -1
+    private val calmInterpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
     fun applyPalette(themedContext: Context, isNightMode: Boolean) {
         cachedIsNight = isNightMode
@@ -97,6 +99,22 @@ class ChatAdapter(
                     android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                     android.content.res.Configuration.UI_MODE_NIGHT_YES
                 applyPalette(ctx, isNight)
+            }
+
+            val pos = adapterPosition
+            if (pos != RecyclerView.NO_POSITION && pos > lastAnimatedPosition) {
+                lastAnimatedPosition = pos
+                binding.root.alpha = 0f
+                binding.root.translationY = 18f
+                binding.root.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(300L)
+                    .setInterpolator(calmInterpolator)
+                    .start()
+            } else {
+                binding.root.alpha = 1f
+                binding.root.translationY = 0f
             }
 
             if (binding.tvMessageContent.maxWidth != cachedMaxWidthPx) {
