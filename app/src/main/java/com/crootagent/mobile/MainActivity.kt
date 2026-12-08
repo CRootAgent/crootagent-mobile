@@ -6,6 +6,7 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -196,6 +197,80 @@ class MainActivity : AppCompatActivity() {
         applyThemeResources(this, resources.configuration)
         setupListeners()
         setupObservers()
+        handleIncomingShareIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShareIntent(intent)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun handleIncomingShareIntent(shareIntent: Intent?) {
+        val intent = shareIntent ?: return
+        val action = intent.action ?: return
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
+
+        val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+        val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val combinedText = listOf(sharedSubject, sharedText).filter { it.isNotEmpty() }.joinToString("\n")
+        if (combinedText.isNotEmpty()) {
+            val existing = binding.etPrompt.text?.toString()?.trim().orEmpty()
+            val merged = if (existing.isEmpty()) combinedText else "$existing\n$combinedText"
+            binding.etPrompt.setText(merged)
+            binding.etPrompt.setSelection(merged.length)
+            showFloatingNotice("Teks kiriman dimuat ke kotak prompt.")
+        }
+
+        val uris = mutableListOf<Uri>()
+        if (action == Intent.ACTION_SEND) {
+            val singleUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            }
+            if (singleUri != null) uris.add(singleUri)
+        } else {
+            val multiUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+            } else {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+            }
+            if (!multiUris.isNullOrEmpty()) uris.addAll(multiUris)
+        }
+        if (uris.isNotEmpty()) {
+            handlePickedUris(uris)
+        }
+        intent.action = Intent.ACTION_MAIN
+    }
+
+    private fun shareCurrentSessionMarkdown() {
+        val md = viewModel.exportCurrentSessionMarkdown()
+        try {
+            val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+            val activeId = viewModel.activeSessionId.value
+            val activeName = viewModel.sessions.value?.firstOrNull { it.id == activeId }?.title
+            val sessionTitle = (activeName ?: "sesi")
+                .lowercase()
+                .replace(Regex("[^a-z0-9]+"), "-")
+                .trim('-')
+                .ifBlank { "sesi" }
+                .take(32)
+            val mdFile = File(exportDir, "lontar-$sessionTitle.md")
+            mdFile.writeText(md, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", mdFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/markdown"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Lontar Session: $sessionTitle")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Bagikan sesi Markdown (.md)"))
+        } catch (_: Exception) {
+            copyToClipboard("Lontar Session Markdown", md)
+            showFloatingNotice("Sesi disalin dalam format Markdown.")
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -315,6 +390,11 @@ class MainActivity : AppCompatActivity() {
                 copyToClipboard("Lontar Message", msg.content)
                 val lang = viewModel.language.value ?: "id"
                 showFloatingNotice(LontarI18n.tr(lang, "copied"))
+            },
+            onCopyCodeBlock = { codeLang, codeBody ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                copyToClipboard("Lontar Code ($codeLang)", codeBody)
+                showFloatingNotice("Blok kode ($codeLang) disalin.")
             },
             onEditMessage = { msg ->
                 binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
@@ -1345,9 +1425,8 @@ class MainActivity : AppCompatActivity() {
             showEndpointsSheet()
         }
         view.findViewById<View>(R.id.rowSettingsExportMd).setOnClickListener {
-            copyToClipboard("Lontar Session Markdown", viewModel.exportCurrentSessionMarkdown())
-            showFloatingNotice("Sesi disalin dalam format Markdown.")
             sheet.dismiss()
+            shareCurrentSessionMarkdown()
         }
         view.findViewById<View>(R.id.rowSettingsLegal).setOnClickListener {
             sheet.dismiss()

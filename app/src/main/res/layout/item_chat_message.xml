@@ -89,8 +89,18 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="2dp"
+            android:linksClickable="true"
             android:textColor="@color/white"
+            android:textIsSelectable="true"
             android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/llMessageBlocks"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
 
         <LinearLayout
             android:layout_width="wrap_content"

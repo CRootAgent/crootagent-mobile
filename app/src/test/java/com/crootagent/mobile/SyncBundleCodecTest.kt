@@ -109,4 +109,43 @@ class SyncBundleCodecTest {
         assertTrue(customStored.hasAnyConfiguredProvider())
         assertEquals("huggingface", customStored.defaultProvider)
     }
+
+    @Test
+    fun removingCustomProviderPurgesSyncedRecentAndHiddenModels() {
+        val payload = SyncPayloadV1(
+            v = 1,
+            source = "web",
+            defaultProvider = "sumopod",
+            providers = mapOf(
+                "gemini" to SyncProviderEntry(apiKey = "AIza-ok", model = "gemini-2.5-flash", baseUrl = null)
+            ),
+            customProviders = mapOf(
+                "sumopod" to CustomProviderEntry(
+                    name = "sumopod",
+                    baseUrl = "https://ai.sumopod.com/v1",
+                    apiKey = "sk-sumo",
+                    model = "gpt-4o-mini"
+                )
+            ),
+            recentModels = listOf(
+                RecentModelEntry("sumopod", "gpt-4o-mini"),
+                RecentModelEntry("gemini", "gemini-2.5-flash")
+            ),
+            syncedModels = mapOf(
+                "sumopod" to listOf("gpt-4o-mini", "claude-3-7-sonnet"),
+                "gemini" to listOf("gemini-2.5-flash")
+            ),
+            hiddenModels = listOf(RecentModelEntry("sumopod", "gpt-4o-mini"))
+        )
+        val stored = SyncBundleCodec.toStoredConfig(null, payload, replaceAll = true)
+        val cleaned = SyncBundleCodec.removeCustomProvider(stored, "sumopod")
+
+        assertFalse(cleaned.customProviders.containsKey("sumopod"))
+        assertFalse(cleaned.syncedModels.containsKey("sumopod"))
+        assertEquals(listOf("gemini-2.5-flash"), cleaned.syncedModels["gemini"])
+        assertEquals(1, cleaned.recentModels.size)
+        assertEquals("gemini", cleaned.recentModels.first().providerId)
+        assertTrue(cleaned.hiddenModels.isEmpty())
+        assertEquals("gemini", cleaned.defaultProvider)
+    }
 }

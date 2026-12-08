@@ -1,5 +1,17 @@
 # Changelog Lontar Mobile (Android)
 
+## v3.3
+
+### Fitur Baru (Wave 2: Kualitas Baca & Integrasi Native Android)
+- **Teks bisa diseleksi & link bisa diketuk:** Seluruh teks obrolan kini mendukung seleksi sebagian (`textIsSelectable`) serta tautan Markdown dan URL `https://` yang bisa langsung diketuk (`URLSpan`).
+- **Kartu Blok Kode + Syntax Highlighting + Tombol Salin per Blok:** Blok kode di balasan AI tampil sebagai kartu terpisah dengan pewarnaan sintaks multi-bahasa (tema terang & gelap), scroll horizontal, dan tombol `Salin` khusus per blok kode.
+- **Tabel Markdown Scroll Horizontal & Simbol Matematika:** Tabel Markdown tidak lagi terpotong di 24 karakter, melainkan dirender sebagai `TableLayout` dengan scroll horizontal yang bisa diseleksi; rumus LaTeX umum (`$...$`/`$$...$$`) ikut diformat ke simbol matematika Unicode.
+- **Android Share Target (`ACTION_SEND` / `ACTION_SEND_MULTIPLE`):** Kini bisa langsung membagikan teks, URL, foto, video, audio, PDF, atau DOCX dari aplikasi lain (WhatsApp, Chrome, Galeri, Files) ke Lontar Android.
+- **Share Sheet Native pada Ekspor `.md`:** Ekspor sesi Markdown kini menghasilkan berkas `.md` lewat `FileProvider` dan membuka dialog bagikan Android (simpan ke Files, kirim ke WhatsApp/Drive, dll.).
+
+### Perbaikan Bug
+- **Pembersihan Model Sisa Endpoint Kustom:** Menghapus custom provider sekarang ikut menghapus `syncedModels`, `recentModels`, dan `hiddenModels` milik endpoint tersebut agar tidak meninggalkan model sisa di pemilih model.
+
 ## v3.2
 
 ### Fitur Baru & Peningkatan Kenyamanan

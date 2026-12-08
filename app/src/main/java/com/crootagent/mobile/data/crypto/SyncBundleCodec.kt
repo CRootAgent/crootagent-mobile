@@ -357,6 +357,12 @@ object SyncBundleCodec {
         val canon = canonicalProviderName(providerId)
         val updatedCustom = config.customProviders.toMutableMap()
         if (updatedCustom.remove(canon) == null) return config
+        val updatedSynced = config.syncedModels.filterKeys { canonicalProviderName(it) != canon }
+        val updatedRecent = config.recentModels.filter { canonicalProviderName(it.providerId) != canon }
+        val updatedHidden = config.hiddenModels.filter { raw ->
+            val lower = raw.trim().lowercase()
+            !lower.startsWith("$canon::") && !lower.startsWith("$canon:")
+        }
         val nextDefault = if (config.defaultProvider == canon) {
             config.providers.keys.firstOrNull { config.resolveCredentials(it) != null }
                 ?: updatedCustom.keys.firstOrNull()
@@ -364,6 +370,12 @@ object SyncBundleCodec {
         } else {
             config.defaultProvider
         }
-        return config.copy(defaultProvider = nextDefault, customProviders = updatedCustom)
+        return config.copy(
+            defaultProvider = nextDefault,
+            customProviders = updatedCustom,
+            syncedModels = updatedSynced,
+            recentModels = updatedRecent,
+            hiddenModels = updatedHidden
+        )
     }
 }

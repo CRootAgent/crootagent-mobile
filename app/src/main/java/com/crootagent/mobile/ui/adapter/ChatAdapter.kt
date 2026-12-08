@@ -2,11 +2,19 @@ package com.crootagent.mobile.ui.adapter
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.method.LinkMovementMethod
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TableLayout
+import android.widget.TableRow
+import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -15,6 +23,8 @@ import com.crootagent.mobile.R
 import com.crootagent.mobile.data.i18n.LontarI18n
 import com.crootagent.mobile.data.model.ChatMessage
 import com.crootagent.mobile.databinding.ItemChatMessageBinding
+import com.crootagent.mobile.ui.markdown.MarkdownBlock
+import com.crootagent.mobile.ui.markdown.MarkdownBlockParser
 import com.crootagent.mobile.ui.markdown.MarkdownSpannableFormatter
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,6 +32,7 @@ import java.util.Locale
 
 class ChatAdapter(
     private val onCopyMessage: (ChatMessage) -> Unit = {},
+    private val onCopyCodeBlock: (String, String) -> Unit = { _, _ -> },
     private val onEditMessage: (ChatMessage) -> Unit = {},
     private val onRegenerateMessage: (ChatMessage) -> Unit = {},
     private val onDeleteMessage: (ChatMessage) -> Unit = {}
@@ -98,6 +109,201 @@ class ChatAdapter(
 
         private var boundIsUser: Boolean? = null
         private var boundPaletteNight: Boolean? = null
+        private var boundRichBlocksKey: String? = null
+
+        private fun dp(ctx: Context, value: Float): Int {
+            return TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                value,
+                ctx.resources.displayMetrics
+            ).toInt()
+        }
+
+        private fun makeRoundedBg(fillColor: Int, strokeColor: Int, radiusPx: Float): GradientDrawable {
+            return GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                setColor(fillColor)
+                setStroke(1, strokeColor)
+            }
+        }
+
+        private fun renderRichBlocks(message: ChatMessage) {
+            val renderKey = "${cachedIsNight}:${languageCode}:${message.content.hashCode()}:${message.content.length}"
+            if (boundRichBlocksKey == renderKey && binding.llMessageBlocks.childCount > 0) {
+                return
+            }
+            boundRichBlocksKey = renderKey
+            val container = binding.llMessageBlocks
+            val ctx = container.context
+            container.removeAllViews()
+
+            val codeBg = if (cachedIsNight) 0xFF0B0C0E.toInt() else 0xFFF4EFE7.toInt()
+            val headerBg = if (cachedIsNight) 0xFF15171C.toInt() else 0xFFEAE3D6.toInt()
+            val altRowBg = if (cachedIsNight) 0xFF13151A.toInt() else 0xFFF8F4EC.toInt()
+            val radiusPx = dp(ctx, 8f).toFloat()
+            val gapPx = dp(ctx, 8f)
+            val blocks = MarkdownBlockParser.parse(message.content)
+
+            blocks.forEachIndexed { idx, block ->
+                val topMargin = if (idx == 0) 0 else gapPx
+                when (block) {
+                    is MarkdownBlock.ProseBlock -> {
+                        val tv = TextView(ctx).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { this.topMargin = topMargin }
+                            maxWidth = cachedMaxWidthPx
+                            setTextColor(cachedTextPrimary)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                            setLineSpacing(dp(ctx, 2f).toFloat(), 1f)
+                            setTextIsSelectable(true)
+                            linksClickable = true
+                            movementMethod = LinkMovementMethod.getInstance()
+                            text = MarkdownSpannableFormatter.format(block.text, false, cachedIsNight)
+                        }
+                        container.addView(tv)
+                    }
+
+                    is MarkdownBlock.CodeBlock -> {
+                        val card = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                cachedMaxWidthPx,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { this.topMargin = topMargin }
+                            background = makeRoundedBg(codeBg, cachedCardBorder, radiusPx)
+                            clipToOutline = true
+                        }
+
+                        val header = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setBackgroundColor(headerBg)
+                            setPadding(dp(ctx, 10f), dp(ctx, 6f), dp(ctx, 10f), dp(ctx, 6f))
+                        }
+
+                        val tvLang = TextView(ctx).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            text = block.lang.lowercase(Locale.US)
+                            typeface = Typeface.MONOSPACE
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTextColor(cachedTextSecondary)
+                        }
+
+                        val btnCopy = TextView(ctx).apply {
+                            text = LontarI18n.tr(languageCode, "btn_copy")
+                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                            setTextColor(cachedPrimary)
+                            setPadding(dp(ctx, 8f), dp(ctx, 4f), dp(ctx, 8f), dp(ctx, 4f))
+                            setOnClickListener { onCopyCodeBlock(block.lang, block.code) }
+                        }
+
+                        header.addView(tvLang)
+                        header.addView(btnCopy)
+                        card.addView(header)
+
+                        val hScroll = HorizontalScrollView(ctx).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            )
+                            isHorizontalScrollBarEnabled = true
+                        }
+
+                        val tvCode = TextView(ctx).apply {
+                            setPadding(dp(ctx, 10f), dp(ctx, 8f), dp(ctx, 10f), dp(ctx, 10f))
+                            typeface = Typeface.MONOSPACE
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                            setLineSpacing(dp(ctx, 2f).toFloat(), 1f)
+                            setHorizontallyScrolling(true)
+                            setTextIsSelectable(true)
+                            text = MarkdownSpannableFormatter.formatCode(block.code, block.lang, cachedIsNight)
+                        }
+                        hScroll.addView(tvCode)
+                        card.addView(hScroll)
+                        container.addView(card)
+                    }
+
+                    is MarkdownBlock.TableBlock -> {
+                        val card = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                cachedMaxWidthPx,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply { this.topMargin = topMargin }
+                            background = makeRoundedBg(codeBg, cachedCardBorder, radiusPx)
+                            clipToOutline = true
+                        }
+
+                        val hScroll = HorizontalScrollView(ctx).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            )
+                            isHorizontalScrollBarEnabled = true
+                        }
+
+                        val table = TableLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            )
+                        }
+
+                        val cellPadH = dp(ctx, 10f)
+                        val cellPadV = dp(ctx, 6f)
+                        val colCount = maxOf(
+                            block.headers.size,
+                            block.rows.maxOfOrNull { it.size } ?: 0
+                        ).coerceAtLeast(1)
+
+                        val headerRow = TableRow(ctx).apply {
+                            setBackgroundColor(headerBg)
+                        }
+                        for (c in 0 until colCount) {
+                            val cellText = block.headers.getOrElse(c) { "" }
+                            val tv = TextView(ctx).apply {
+                                setPadding(cellPadH, cellPadV, cellPadH, cellPadV)
+                                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                setTypeface(null, Typeface.BOLD)
+                                setTextColor(cachedPrimary)
+                                setTextIsSelectable(true)
+                                text = MarkdownSpannableFormatter.format(cellText, false, cachedIsNight)
+                            }
+                            headerRow.addView(tv)
+                        }
+                        table.addView(headerRow)
+
+                        block.rows.forEachIndexed { rIdx, rowCells ->
+                            val tr = TableRow(ctx).apply {
+                                if (rIdx % 2 == 1) setBackgroundColor(altRowBg)
+                            }
+                            for (c in 0 until colCount) {
+                                val cellText = rowCells.getOrElse(c) { "" }
+                                val tv = TextView(ctx).apply {
+                                    setPadding(cellPadH, cellPadV, cellPadH, cellPadV)
+                                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                    setTextColor(cachedTextPrimary)
+                                    setTextIsSelectable(true)
+                                    linksClickable = true
+                                    movementMethod = LinkMovementMethod.getInstance()
+                                    text = MarkdownSpannableFormatter.format(cellText, false, cachedIsNight)
+                                }
+                                tr.addView(tv)
+                            }
+                            table.addView(tr)
+                        }
+
+                        hScroll.addView(table)
+                        card.addView(hScroll)
+                        container.addView(card)
+                    }
+                }
+            }
+        }
 
         fun bind(message: ChatMessage) {
             if (!hasPalette) {
@@ -128,11 +334,13 @@ class ChatAdapter(
                 binding.tvMessageContent.maxWidth = cachedMaxWidthPx
                 binding.tvThinkingBody.maxWidth = cachedMaxWidthPx
             }
+            binding.tvMessageContent.movementMethod = LinkMovementMethod.getInstance()
 
             val isUser = message.role.equals("user", ignoreCase = true)
             if (boundIsUser != isUser || boundPaletteNight != cachedIsNight) {
                 boundIsUser = isUser
                 boundPaletteNight = cachedIsNight
+                boundRichBlocksKey = null
                 val parentLayout = binding.root as? LinearLayout
                 if (isUser) {
                     parentLayout?.gravity = Gravity.END
@@ -233,11 +441,25 @@ class ChatAdapter(
                 binding.tvThinkingBody.visibility = View.GONE
             }
 
-            binding.tvMessageContent.text = when {
-                message.content.isBlank() && !isUser -> "Menyiapkan jawaban..."
-                isUser || message.isStreaming -> message.content
-                else -> MarkdownSpannableFormatter.format(message.content, false, cachedIsNight)
+            val useRichBlocks = !isUser &&
+                !message.isStreaming &&
+                message.content.isNotBlank() &&
+                MarkdownBlockParser.hasStructuredBlocks(message.content)
+
+            if (useRichBlocks) {
+                binding.tvMessageContent.visibility = View.GONE
+                binding.llMessageBlocks.visibility = View.VISIBLE
+                renderRichBlocks(message)
+            } else {
+                binding.llMessageBlocks.visibility = View.GONE
+                binding.tvMessageContent.visibility = View.VISIBLE
+                binding.tvMessageContent.text = when {
+                    message.content.isBlank() && !isUser -> "Menyiapkan jawaban..."
+                    isUser || message.isStreaming -> message.content
+                    else -> MarkdownSpannableFormatter.format(message.content, false, cachedIsNight)
+                }
             }
+
             binding.bubbleContainer.setOnLongClickListener {
                 onCopyMessage(message)
                 true

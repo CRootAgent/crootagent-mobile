@@ -8,6 +8,8 @@ import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
+import android.text.style.UnderlineSpan
 
 object MarkdownSpannableFormatter {
 
@@ -15,16 +17,30 @@ object MarkdownSpannableFormatter {
     private const val NIGHT_CORAL = 0xFFF2917B.toInt()
     private const val NIGHT_CREAM = 0xFFE5C79C.toInt()
     private const val NIGHT_MUTED = 0xFFA6ACB8.toInt()
+    private const val NIGHT_PLAIN = 0xFFE5E7EB.toInt()
+    private const val NIGHT_STRING = 0xFF86EFAC.toInt()
+    private const val NIGHT_NUMBER = 0xFFFBBF24.toInt()
+    private const val NIGHT_FUNC = 0xFF7DD3FC.toInt()
+    private const val NIGHT_ATTR = 0xFFC4B5FD.toInt()
+    private const val NIGHT_DEL = 0xFFF87171.toInt()
 
     private const val DAY_CODE_BG = 0xFFEDE6DA.toInt()
-    private const val DAY_CORAL = 0xFFC85A42.toInt()
-    private const val DAY_CREAM = 0xFF3F3C36.toInt()
-    private const val DAY_MUTED = 0xFF69645A.toInt()
+    private const val DAY_CORAL = 0xFFB83D25.toInt()
+    private const val DAY_CREAM = 0xFF8A530F.toInt()
+    private const val DAY_MUTED = 0xFF5E5A52.toInt()
+    private const val DAY_PLAIN = 0xFF1F242D.toInt()
+    private const val DAY_STRING = 0xFF166534.toInt()
+    private const val DAY_NUMBER = 0xFF9A3412.toInt()
+    private const val DAY_FUNC = 0xFF0369A1.toInt()
+    private const val DAY_ATTR = 0xFF6D28D9.toInt()
+    private const val DAY_DEL = 0xFFB91C1C.toInt()
 
     private const val MAX_CACHE_ENTRIES = 64
 
     private val FENCE_REGEX = Regex("```([a-zA-Z0-9_+-]*)\\n?([\\s\\S]*?)```")
-    private val TOKEN_REGEX = Regex("(`[^`\\n]+`|\\*\\*[^*\\n]+?\\*\\*|__[^_\\n]+?__|\\*[^*\\n]+?\\*)")
+    private val TOKEN_REGEX = Regex(
+        "(`[^`\\n]+`|\\[[^\\]\\n]+]\\(https?://[^)\\s]+\\)|https?://[^\\s)<>]+|\\*\\*[^*\\n]+?\\*\\*|__[^_\\n]+?__|\\*[^*\\n]+?\\*)"
+    )
     private val TABLE_SEP_REGEX = Regex("^\\s*\\|?(?:\\s*:?-{2,}:?\\s*\\|)+\\s*:?-{2,}:?\\s*\\|?\\s*$")
 
     private val spanCache = object : LinkedHashMap<String, CharSequence>(MAX_CACHE_ENTRIES, 0.75f, true) {
@@ -33,39 +49,86 @@ object MarkdownSpannableFormatter {
         }
     }
 
-    private data class Palette(val codeBg: Int, val coral: Int, val cream: Int, val muted: Int)
+    private data class Palette(
+        val codeBg: Int,
+        val coral: Int,
+        val cream: Int,
+        val muted: Int,
+        val plain: Int,
+        val string: Int,
+        val number: Int,
+        val func: Int,
+        val attr: Int,
+        val del: Int
+    )
+
+    private fun paletteFor(isNightMode: Boolean): Palette = if (isNightMode) {
+        Palette(
+            NIGHT_CODE_BG, NIGHT_CORAL, NIGHT_CREAM, NIGHT_MUTED, NIGHT_PLAIN,
+            NIGHT_STRING, NIGHT_NUMBER, NIGHT_FUNC, NIGHT_ATTR, NIGHT_DEL
+        )
+    } else {
+        Palette(
+            DAY_CODE_BG, DAY_CORAL, DAY_CREAM, DAY_MUTED, DAY_PLAIN,
+            DAY_STRING, DAY_NUMBER, DAY_FUNC, DAY_ATTR, DAY_DEL
+        )
+    }
+
+    fun formatCode(code: String, lang: String, isNightMode: Boolean = true): CharSequence {
+        val pal = paletteFor(isNightMode)
+        val sb = SpannableStringBuilder()
+        for (tok in MarkdownBlockParser.tokenizeCode(code, lang)) {
+            val start = sb.length
+            sb.append(tok.text)
+            val color = when (tok.kind) {
+                CodeTokenKind.PLAIN -> pal.plain
+                CodeTokenKind.KEYWORD -> pal.coral
+                CodeTokenKind.TYPE -> pal.cream
+                CodeTokenKind.STRING -> pal.string
+                CodeTokenKind.NUMBER -> pal.number
+                CodeTokenKind.COMMENT -> pal.muted
+                CodeTokenKind.FUNCTION -> pal.func
+                CodeTokenKind.ATTRIBUTE -> pal.attr
+                CodeTokenKind.DIFF_ADD -> pal.string
+                CodeTokenKind.DIFF_DEL -> pal.del
+                CodeTokenKind.DIFF_META -> pal.func
+            }
+            sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (tok.kind == CodeTokenKind.KEYWORD || tok.kind == CodeTokenKind.DIFF_META) {
+                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else if (tok.kind == CodeTokenKind.COMMENT) {
+                sb.setSpan(StyleSpan(Typeface.ITALIC), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        return sb
+    }
 
     fun format(raw: String, isUserBubble: Boolean, isNightMode: Boolean = true): CharSequence {
         if (raw.isBlank() || isUserBubble) return raw
-        // Fast path for huge walls of text so massive code dumps never stall the UI thread
-        val allowInline = raw.length <= 12_000
+        val normalized = MarkdownBlockParser.formatLatexSymbols(raw)
+        val allowInline = normalized.length <= 12_000
 
-        val key = "${if (isNightMode) "N" else "D"}:${if (raw.length <= 24_000) raw else "${raw.length}:${raw.hashCode()}"}"
+        val key = "${if (isNightMode) "N" else "D"}:${if (normalized.length <= 24_000) normalized else "${normalized.length}:${normalized.hashCode()}"}"
         synchronized(spanCache) {
             spanCache[key]?.let { return it }
         }
 
-        val pal = if (isNightMode) {
-            Palette(NIGHT_CODE_BG, NIGHT_CORAL, NIGHT_CREAM, NIGHT_MUTED)
-        } else {
-            Palette(DAY_CODE_BG, DAY_CORAL, DAY_CREAM, DAY_MUTED)
-        }
-
+        val pal = paletteFor(isNightMode)
         val sb = SpannableStringBuilder()
         var lastIdx = 0
 
-        for (match in FENCE_REGEX.findAll(raw)) {
+        for (match in FENCE_REGEX.findAll(normalized)) {
             if (match.range.first > lastIdx) {
-                appendProse(sb, raw.substring(lastIdx, match.range.first), pal, allowInline)
+                appendProse(sb, normalized.substring(lastIdx, match.range.first), pal, allowInline)
             }
             val lang = match.groupValues[1].ifBlank { "code" }
             val codeBody = match.groupValues[2].trimEnd()
-            appendCodeBlock(sb, lang, codeBody, pal)
+            appendCodeBlock(sb, lang, codeBody, pal, isNightMode)
             lastIdx = match.range.last + 1
         }
 
-        if (lastIdx < raw.length) {
-            appendProse(sb, raw.substring(lastIdx), pal, allowInline)
+        if (lastIdx < normalized.length) {
+            appendProse(sb, normalized.substring(lastIdx), pal, allowInline)
         }
 
         synchronized(spanCache) {
@@ -74,7 +137,13 @@ object MarkdownSpannableFormatter {
         return sb
     }
 
-    private fun appendCodeBlock(sb: SpannableStringBuilder, lang: String, code: String, pal: Palette) {
+    private fun appendCodeBlock(
+        sb: SpannableStringBuilder,
+        lang: String,
+        code: String,
+        pal: Palette,
+        isNightMode: Boolean
+    ) {
         if (sb.isNotEmpty() && !sb.endsWith("\n")) sb.append("\n")
         val headerStart = sb.length
         sb.append("[$lang]\n")
@@ -82,9 +151,8 @@ object MarkdownSpannableFormatter {
         sb.setSpan(RelativeSizeSpan(0.82f), headerStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
 
         val codeStart = sb.length
-        sb.append(code).append("\n")
+        sb.append(formatCode(code, lang, isNightMode)).append("\n")
         sb.setSpan(TypefaceSpan("monospace"), codeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        sb.setSpan(ForegroundColorSpan(pal.coral), codeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(BackgroundColorSpan(pal.codeBg), codeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(RelativeSizeSpan(0.88f), codeStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
@@ -168,7 +236,7 @@ object MarkdownSpannableFormatter {
                 sb.append(sepLine)
                 sb.setSpan(ForegroundColorSpan(pal.muted), sepStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             } else {
-                sb.setSpan(ForegroundColorSpan(pal.cream), lineStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(pal.plain), lineStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         sb.setSpan(TypefaceSpan("monospace"), blockStart, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -182,6 +250,11 @@ object MarkdownSpannableFormatter {
         sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(RelativeSizeSpan(scale), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         sb.setSpan(ForegroundColorSpan(pal.coral), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun isSafeHttpUrl(url: String): Boolean {
+        val lower = url.trim().lowercase()
+        return lower.startsWith("https://") || lower.startsWith("http://")
     }
 
     private fun appendInline(sb: SpannableStringBuilder, line: String, pal: Palette) {
@@ -198,6 +271,28 @@ object MarkdownSpannableFormatter {
                     sb.setSpan(TypefaceSpan("monospace"), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.setSpan(ForegroundColorSpan(pal.coral), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     sb.setSpan(BackgroundColorSpan(pal.codeBg), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                tok.startsWith("[") && tok.contains("](") && tok.endsWith(")") -> {
+                    val mid = tok.indexOf("](")
+                    val label = tok.substring(1, mid)
+                    val href = tok.substring(mid + 2, tok.length - 1)
+                    if (isSafeHttpUrl(href)) {
+                        sb.append(label)
+                        sb.setSpan(URLSpan(href), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(ForegroundColorSpan(pal.coral), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        sb.setSpan(UnderlineSpan(), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    } else {
+                        sb.append(tok)
+                    }
+                }
+                isSafeHttpUrl(tok) -> {
+                    val cleanUrl = tok.trimEnd('.', ',', ';', '!', '?')
+                    val trailing = tok.substring(cleanUrl.length)
+                    sb.append(cleanUrl)
+                    sb.setSpan(URLSpan(cleanUrl), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(ForegroundColorSpan(pal.coral), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    sb.setSpan(UnderlineSpan(), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (trailing.isNotEmpty()) sb.append(trailing)
                 }
                 (tok.startsWith("**") && tok.endsWith("**")) || (tok.startsWith("__") && tok.endsWith("__")) -> {
                     sb.append(tok.substring(2, tok.length - 2))
