@@ -51,7 +51,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Lontar Mobile v4.0 · GPL-3.0"
+                    android:text="Lontar Mobile v4.1 · GPL-3.0"
                     android:textColor="@color/primary"
                     android:textSize="12sp"
                     android:textStyle="bold" />
@@ -79,7 +79,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:lineSpacingExtra="3dp"
-                android:text="Lontar Mobile tidak memiliki server akun, analitik, atau iklan. API key disimpan lokal di Android EncryptedSharedPreferences (baik dari impor QR/file lontar1. maupun pengaturan manual). Prompt dan lampiran dikirim langsung dari ponsel via HTTPS ke penyedia AI aktif."
+                android:text="Lontar Mobile bersifat import-only tanpa server akun, analitik, atau iklan. API key diimpor melalui Pindai QR, string, atau berkas .lontar dari Lontar CLI/Web lalu disimpan lokal di Android EncryptedSharedPreferences. Prompt dan lampiran dikirim langsung dari ponsel via HTTPS ke penyedia AI aktif."
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
         </LinearLayout>

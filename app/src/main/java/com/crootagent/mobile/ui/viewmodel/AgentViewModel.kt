@@ -774,7 +774,7 @@ class AgentViewModel(
         )
         storage.save(updated)
         applyLoadedConfig(updated)
-        _noticeEvent.value = "Preferensi mode ($cleanMode) & prompt disimpan." to false
+        _noticeEvent.value = "Preferensi system prompt & temperature disimpan." to false
     }
 
     fun exportBundleAsync(pin: String, onDone: (Result<String>) -> Unit) {

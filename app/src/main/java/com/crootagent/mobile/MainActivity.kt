@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -80,8 +81,6 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.gson.JsonParser
-import com.google.zxing.BarcodeFormat
-import com.journeyapps.barcodescanner.BarcodeEncoder
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import okhttp3.OkHttpClient
@@ -125,6 +124,10 @@ class MainActivity : AppCompatActivity() {
     private var speakingMessageId: String? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var biometricUnlocked: Boolean = false
+    private var biometricPromptShowing: Boolean = false
+    private var launchingExternalIntent: Boolean = false
+    private var pendingCredentialOnSuccess: (() -> Unit)? = null
+    private var pendingCredentialOnCancel: (() -> Unit)? = null
 
     private val uiPrefs by lazy { getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE) }
 
@@ -208,10 +211,25 @@ class MainActivity : AppCompatActivity() {
         val scanned = result.contents?.trim().orEmpty()
         if (scanned.isEmpty()) return@registerForActivityResult
         activeImportEditBox?.setText(scanned)
-        if (scanned.startsWith("lontar1.")) {
-            showFloatingNotice("QR lontar1. dipindai. Masukkan PIN lalu konfirmasi.")
+        if (scanned.startsWith("lontar1.") || scanned.startsWith("lontar1z.")) {
+            showFloatingNotice("QR Lontar dipindai. Masukkan PIN lalu konfirmasi.")
         } else {
-            showFloatingNotice("QR dipindai, tetapi tidak diawali lontar1.", isError = true)
+            showFloatingNotice("QR dipindai, tetapi bukan paket lontar1. / lontar1z.", isError = true)
+        }
+    }
+
+    private val deviceCredentialLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        biometricPromptShowing = false
+        val onOk = pendingCredentialOnSuccess
+        val onCancel = pendingCredentialOnCancel
+        pendingCredentialOnSuccess = null
+        pendingCredentialOnCancel = null
+        if (result.resultCode == Activity.RESULT_OK) {
+            onOk?.invoke()
+        } else {
+            onCancel?.invoke()
         }
     }
 
@@ -280,6 +298,35 @@ class MainActivity : AppCompatActivity() {
         setupNetworkMonitor()
         checkBiometricGateOnLaunch()
         handleIncomingShareIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        launchingExternalIntent = false
+        if (uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false) && !biometricUnlocked) {
+            binding.biometricLockOverlay.visibility = View.VISIBLE
+            binding.biometricLockOverlay.postDelayed({
+                if (!isFinishing && hasWindowFocus() && !biometricUnlocked && !biometricPromptShowing) {
+                    promptBiometricUnlock()
+                }
+            }, 180L)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false) && !biometricUnlocked && !biometricPromptShowing) {
+            binding.biometricLockOverlay.visibility = View.VISIBLE
+            promptBiometricUnlock()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !launchingExternalIntent && uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false)) {
+            biometricUnlocked = false
+            binding.biometricLockOverlay.visibility = View.VISIBLE
+        }
     }
 
     override fun onDestroy() {
@@ -363,6 +410,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(Intent.EXTRA_SUBJECT, "Lontar Session: $sessionTitle")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            launchingExternalIntent = true
             startActivity(Intent.createChooser(shareIntent, "Bagikan sesi Markdown (.md)"))
         } catch (_: Exception) {
             copyToClipboard("Lontar Session Markdown", md)
@@ -454,7 +502,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnSetupScanQr.setTextColor(primary)
         binding.btnSetupActivate.backgroundTintList = ColorStateList.valueOf(primary)
         binding.btnSetupActivate.setTextColor(onPrimaryInk)
-        binding.btnSetupManualConfig.setTextColor(primary)
         binding.biometricLockOverlay.setBackgroundColor(bgDark)
         binding.tvBiometricTitle.setTextColor(textPrimary)
         binding.tvBiometricSub.setTextColor(textSecondary)
@@ -680,6 +727,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnSetupPickFile.setOnClickListener {
             activeImportEditBox = binding.etSetupBundle
+            launchingExternalIntent = true
             openBundleDocument.launch(arrayOf("*/*"))
         }
         binding.btnSetupScanQr.setOnClickListener {
@@ -707,9 +755,6 @@ class MainActivity : AppCompatActivity() {
                     showFloatingNotice(err.message ?: "Gagal impor paket.", isError = true)
                 }
             }
-        }
-        binding.btnSetupManualConfig.setOnClickListener {
-            showEndpointsSheet()
         }
         binding.fabScrollBottom.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -1488,16 +1533,19 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.optionGallery).setOnClickListener {
             sheet.dismiss()
+            launchingExternalIntent = true
             pickGalleryMedia.launch(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
             )
         }
         view.findViewById<View>(R.id.optionAudio).setOnClickListener {
             sheet.dismiss()
+            launchingExternalIntent = true
             openAttachmentDocument.launch(arrayOf("audio/*"))
         }
         view.findViewById<View>(R.id.optionFile).setOnClickListener {
             sheet.dismiss()
+            launchingExternalIntent = true
             openAttachmentDocument.launch(arrayOf("*/*"))
         }
 
@@ -1511,8 +1559,10 @@ class MainActivity : AppCompatActivity() {
             val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
             pendingCameraFile = file
             pendingCameraUri = uri
+            launchingExternalIntent = true
             takeCameraPhoto.launch(uri)
         } catch (e: Exception) {
+            launchingExternalIntent = false
             showFloatingNotice("Gagal membuka kamera: ${e.localizedMessage}", isError = true)
         }
     }
@@ -1523,7 +1573,6 @@ class MainActivity : AppCompatActivity() {
         val tvSummary = view.findViewById<TextView>(R.id.tvConfigSummary)
         val tvPromptPrefsSub = view.findViewById<TextView>(R.id.tvSettingsPromptPrefsSub)
         val tvModelSub = view.findViewById<TextView>(R.id.tvSettingsActiveModelSub)
-        val tvEndpointSub = view.findViewById<TextView>(R.id.tvSettingsEndpointSub)
         val tvLangSub = view.findViewById<TextView>(R.id.tvSettingsLangSub)
         val swFailover = view.findViewById<MaterialSwitch>(R.id.swAutoFailover)
         val swBiometric = view.findViewById<MaterialSwitch>(R.id.swBiometricLock)
@@ -1533,47 +1582,63 @@ class MainActivity : AppCompatActivity() {
         val langMeta = LontarI18n.languageFor(viewModel.language.value)
         tvLangSub.text = "Sistem Android: ${langMeta.nativeName}"
 
-        val modeLabel = (cfg?.mode ?: "build").replaceFirstChar { it.uppercase() }
-        val tempLabel = cfg?.temperature?.let { " · T=$it" }.orEmpty()
+        val tempLabel = cfg?.temperature?.let { "Temperature $it" } ?: "Temperature default"
         val sysLabel = if (!cfg?.systemPrompt.isNullOrBlank()) " · Prompt kustom aktif" else ""
-        tvPromptPrefsSub.text = "Mode $modeLabel$tempLabel$sysLabel"
+        tvPromptPrefsSub.text = "$tempLabel$sysLabel"
 
         if (cfg != null && cfg.hasAnyConfiguredProvider()) {
             val activeCount = cfg.providers.count { !it.value.apiKey.isNullOrBlank() } + cfg.customProviders.size
             val tokTxt = if (usage != null && usage.totalTokens > 0) " · Sesi: ${usage.totalTokens} tok" else ""
             tvSummary.text = "Provider aktif: ${cfg.defaultProvider} (${cfg.activeModelId()}) · $activeCount provider$tokTxt\nEndpoint: ${cfg.activeEndpointUrl()}"
             tvModelSub.text = "${cfg.activeModelId()} · ${cfg.defaultProvider}"
-            tvEndpointSub.text = cfg.activeEndpointUrl().ifBlank { "Atur endpoint & base URL" }
         } else {
             tvSummary.text = "Belum ada kredensial terimpor."
             tvModelSub.text = "Ketuk untuk impor atau pilih model"
-            tvEndpointSub.text = "Tambah atau ubah endpoint API"
         }
 
         swFailover.isChecked = cfg?.autoFailover ?: true
         swFailover.setOnCheckedChangeListener { _, checked -> viewModel.setAutoFailover(checked) }
 
+        var ignoreBiometricSwitch = false
         swBiometric.isChecked = uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
         swBiometric.setOnCheckedChangeListener { _, checked ->
-            if (checked && !canUseDeviceBiometric()) {
-                swBiometric.isChecked = false
-                showFloatingNotice("Aktifkan kunci layar / biometrik di Pengaturan HP terlebih dahulu.", isError = true)
+            if (ignoreBiometricSwitch) return@setOnCheckedChangeListener
+            if (!checked) {
+                uiPrefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, false).apply()
+                biometricUnlocked = true
+                binding.biometricLockOverlay.visibility = View.GONE
+                showFloatingNotice("Kunci biometrik dimatikan.")
                 return@setOnCheckedChangeListener
             }
-            uiPrefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, checked).apply()
-            showFloatingNotice(
-                if (checked) "Kunci biometrik diaktifkan untuk pembukaan berikutnya."
-                else "Kunci biometrik dimatikan."
+            if (!canUseDeviceBiometric()) {
+                ignoreBiometricSwitch = true
+                swBiometric.isChecked = false
+                ignoreBiometricSwitch = false
+                showFloatingNotice("Aktifkan sidik jari, wajah, atau PIN layar di Pengaturan HP terlebih dahulu.", isError = true)
+                return@setOnCheckedChangeListener
+            }
+            authenticateBiometric(
+                title = "Aktifkan Kunci Biometrik",
+                subtitle = "Verifikasi sidik jari, wajah, atau PIN perangkat Anda",
+                onSuccess = {
+                    uiPrefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, true).apply()
+                    biometricUnlocked = true
+                    showFloatingNotice("Kunci biometrik aktif. Lontar terkunci saat Anda keluar aplikasi.")
+                },
+                onCancelOrError = { msg ->
+                    ignoreBiometricSwitch = true
+                    swBiometric.isChecked = false
+                    ignoreBiometricSwitch = false
+                    if (!msg.isNullOrBlank()) {
+                        showFloatingNotice(msg, isError = true)
+                    }
+                }
             )
         }
 
         view.findViewById<View>(R.id.rowSettingsImport).setOnClickListener {
             sheet.dismiss()
             showImportBundleSheet()
-        }
-        view.findViewById<View>(R.id.rowSettingsExportKeys).setOnClickListener {
-            sheet.dismiss()
-            showExportBundleSheet()
         }
         view.findViewById<View>(R.id.rowSettingsPromptPrefs).setOnClickListener {
             sheet.dismiss()
@@ -1582,10 +1647,6 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.rowSettingsModels).setOnClickListener {
             sheet.dismiss()
             showModelSwitcherTopSheet()
-        }
-        view.findViewById<View>(R.id.rowSettingsEndpoints).setOnClickListener {
-            sheet.dismiss()
-            showEndpointsSheet()
         }
         view.findViewById<View>(R.id.rowSettingsExportMd).setOnClickListener {
             sheet.dismiss()
@@ -1597,6 +1658,7 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.rowSettingsRestoreJson).setOnClickListener {
             sheet.dismiss()
+            launchingExternalIntent = true
             openBackupJsonDocument.launch(arrayOf("application/json", "text/*", "*/*"))
         }
         view.findViewById<View>(R.id.rowSettingsCheckUpdate).setOnClickListener {
@@ -1624,152 +1686,6 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun showEndpointsSheet() {
-        val themedCtx = currentThemedContext ?: this
-        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_endpoints, expanded = true)
-
-        val tvActive = view.findViewById<TextView>(R.id.tvEndpointActiveBanner)
-        val etId = view.findViewById<EditText>(R.id.etEndpointProviderId)
-        val etUrl = view.findViewById<EditText>(R.id.etEndpointUrl)
-        val etModel = view.findViewById<EditText>(R.id.etEndpointModel)
-        val etKey = view.findViewById<EditText>(R.id.etEndpointApiKey)
-        val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveEndpoint)
-        val listContainer = view.findViewById<LinearLayout>(R.id.endpointListContainer)
-
-        val textPrimary = ContextCompat.getColor(themedCtx, R.color.text_primary)
-        val textSecondary = ContextCompat.getColor(themedCtx, R.color.text_secondary)
-        val primary = ContextCompat.getColor(themedCtx, R.color.primary)
-        val accentRust = ContextCompat.getColor(themedCtx, R.color.accent_rust)
-
-        fun renderEndpoints() {
-            val cfg = viewModel.storedConfig.value
-            val usage = viewModel.sessionTokenTotals.value
-            val activeProv = cfg?.defaultProvider ?: "-"
-            val activeUrl = cfg?.activeEndpointUrl()?.ifBlank { "-" } ?: "-"
-            val tokInfo = if (usage != null && usage.totalTokens > 0) {
-                "\nToken Sesi: ${usage.totalTokens} tok (↑${usage.promptTokens} ↓${usage.completionTokens})"
-            } else {
-                ""
-            }
-            tvActive.text = "Aktif: $activeProv (${cfg?.activeModelId() ?: "-"})\nEndpoint: $activeUrl$tokInfo"
-
-            listContainer.removeAllViews()
-            val cardBg = ContextCompat.getDrawable(themedCtx, R.drawable.bg_m3_card)
-            val pad = dpToPx(12f).toInt()
-
-            StoredLontarConfig.DEFAULT_URLS.forEach { (pid, defUrl) ->
-                val creds = cfg?.resolveCredentials(pid)
-                val effectiveUrl = cfg?.resolveEndpointUrl(pid).orEmpty().ifBlank { defUrl }
-                val effectiveModel = creds?.third ?: StoredLontarConfig.DEFAULT_MODELS[pid] ?: "-"
-                val isReady = creds != null
-
-                val row = LinearLayout(this).apply {
-                    background = cardBg?.constantState?.newDrawable()?.mutate()
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(pad, pad, pad, pad)
-                    setOnClickListener {
-                        etId.setText(pid)
-                        etUrl.setText(effectiveUrl)
-                        etModel.setText(effectiveModel)
-                        etKey.setText("")
-                    }
-                }
-                val tvTitle = TextView(this).apply {
-                    text = "$pid (${if (isReady) "Siap" else "Belum ada kunci"}) · $effectiveModel"
-                    setTextColor(if (pid == activeProv) primary else textPrimary)
-                    textSize = 13f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                }
-                val tvUrl = TextView(this).apply {
-                    text = effectiveUrl
-                    setTextColor(textSecondary)
-                    textSize = 11f
-                    typeface = android.graphics.Typeface.MONOSPACE
-                }
-                row.addView(tvTitle)
-                row.addView(tvUrl)
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dpToPx(8f).toInt() }
-                listContainer.addView(row, lp)
-            }
-
-            cfg?.customProviders?.values?.forEach { cp ->
-                val row = LinearLayout(this).apply {
-                    background = cardBg?.constantState?.newDrawable()?.mutate()
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(pad, pad, pad, pad)
-                }
-                val infoCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                    setOnClickListener {
-                        etId.setText(cp.name)
-                        etUrl.setText(cp.baseUrl)
-                        etModel.setText(cp.model)
-                        etKey.setText("")
-                    }
-                }
-                infoCol.addView(TextView(this).apply {
-                    text = "${cp.name} (Kustom) · ${cp.model}"
-                    setTextColor(primary)
-                    textSize = 13f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                })
-                infoCol.addView(TextView(this).apply {
-                    text = cp.baseUrl
-                    setTextColor(textSecondary)
-                    textSize = 11f
-                    typeface = android.graphics.Typeface.MONOSPACE
-                })
-                val btnDel = TextView(this).apply {
-                    text = "Hapus"
-                    setTextColor(accentRust)
-                    textSize = 12f
-                    setTypeface(typeface, android.graphics.Typeface.BOLD)
-                    setPadding(dpToPx(8f).toInt(), dpToPx(6f).toInt(), dpToPx(4f).toInt(), dpToPx(6f).toInt())
-                    setOnClickListener {
-                        viewModel.removeCustomProvider(cp.name)
-                        renderEndpoints()
-                    }
-                }
-                row.addView(infoCol)
-                row.addView(btnDel)
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dpToPx(8f).toInt() }
-                listContainer.addView(row, lp)
-            }
-        }
-
-        renderEndpoints()
-
-        btnSave.setOnClickListener {
-            val pid = etId.text?.toString()?.trim().orEmpty()
-            val url = etUrl.text?.toString()?.trim().orEmpty()
-            val model = etModel.text?.toString()?.trim().orEmpty()
-            val key = etKey.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-            if (pid.isEmpty() || url.isEmpty()) {
-                showFloatingNotice("Isi ID provider dan Base URL endpoint.", isError = true)
-                return@setOnClickListener
-            }
-            val canon = com.crootagent.mobile.data.crypto.SyncBundleCodec.canonicalProviderName(pid)
-            if (StoredLontarConfig.DEFAULT_URLS.containsKey(canon)) {
-                viewModel.updateProviderEndpoint(canon, url, key, model.takeIf { it.isNotEmpty() })
-            } else {
-                viewModel.upsertCustomProvider(canon, url, key, model.ifEmpty { "default-model" })
-            }
-            hideKeyboard(etUrl)
-            showFloatingNotice("Endpoint '$canon' disimpan.")
-            renderEndpoints()
-        }
-
-        sheet.show()
-    }
-
     private fun showImportBundleSheet() {
         val (sheet, view) = createLontarBottomSheet(R.layout.dialog_import_bundle, expanded = true)
 
@@ -1790,6 +1706,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnPick.setOnClickListener {
+            launchingExternalIntent = true
             openBundleDocument.launch(arrayOf("*/*"))
         }
         btnScanQr.setOnClickListener {
@@ -2096,14 +2013,16 @@ class MainActivity : AppCompatActivity() {
         runWithRuntimePermission(
             Manifest.permission.CAMERA,
             "Izin Kamera untuk Pindai QR",
-            "Kamera digunakan untuk memindai QR code paket lontar1. dari Lontar CLI atau Web."
+            "Kamera digunakan untuk memindai QR code paket lontar1. / lontar1z. dari Lontar CLI atau Web."
         ) {
             val opts = ScanOptions().apply {
+                setCaptureActivity(PortraitCaptureActivity::class.java)
                 setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                setPrompt("Arahkan kamera ke QR paket lontar1.")
+                setPrompt("Arahkan kamera (portrait) ke QR Lontar")
                 setBeepEnabled(false)
-                setOrientationLocked(false)
+                setOrientationLocked(true)
             }
+            launchingExternalIntent = true
             qrScannerLauncher.launch(opts)
         }
     }
@@ -2133,8 +2052,10 @@ class MainActivity : AppCompatActivity() {
             putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan prompt untuk Lontar...")
         }
         try {
+            launchingExternalIntent = true
             voiceInputLauncher.launch(intent)
         } catch (_: ActivityNotFoundException) {
+            launchingExternalIntent = false
             showFloatingNotice("Layanan pengenalan suara belum tersedia di perangkat ini.", isError = true)
         }
     }
@@ -2247,11 +2168,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun canUseDeviceBiometric(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        if (km?.isDeviceSecure == true) return true
         val bm = BiometricManager.from(this)
-        val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        return bm.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS ||
-            bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val all = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            if (bm.canAuthenticate(all) == BiometricManager.BIOMETRIC_SUCCESS) return true
+        }
+        return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS ||
+            bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     }
 
     private fun checkBiometricGateOnLaunch() {
@@ -2260,150 +2187,121 @@ class MainActivity : AppCompatActivity() {
             binding.biometricLockOverlay.visibility = View.GONE
             return
         }
+        biometricUnlocked = false
         binding.biometricLockOverlay.visibility = View.VISIBLE
-        binding.biometricLockOverlay.post { promptBiometricUnlock() }
     }
 
     private fun promptBiometricUnlock() {
+        if (biometricPromptShowing || biometricUnlocked) return
+        authenticateBiometric(
+            title = "Buka Kunci Lontar",
+            subtitle = "Lindungi sesi dan API key lokal di perangkat Anda",
+            onSuccess = {
+                biometricUnlocked = true
+                binding.biometricLockOverlay.visibility = View.GONE
+            },
+            onCancelOrError = { msg ->
+                if (!msg.isNullOrBlank()) {
+                    showFloatingNotice(msg, isError = true)
+                }
+            }
+        )
+    }
+
+    private fun authenticateBiometric(
+        title: String,
+        subtitle: String,
+        onSuccess: () -> Unit,
+        onCancelOrError: (String?) -> Unit
+    ) {
+        if (biometricPromptShowing) return
+        biometricPromptShowing = true
         val executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
             this,
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    biometricUnlocked = true
-                    binding.biometricLockOverlay.visibility = View.GONE
+                    biometricPromptShowing = false
+                    onSuccess()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
-                    ) {
-                        showFloatingNotice("Autentikasi dibatalkan: $errString", isError = true)
-                    }
+                    biometricPromptShowing = false
+                    val isUserCancel = errorCode == BiometricPrompt.ERROR_USER_CANCELED ||
+                        errorCode == BiometricPrompt.ERROR_NEGATIVE_BUTTON ||
+                        errorCode == BiometricPrompt.ERROR_CANCELED
+                    onCancelOrError(if (isUserCancel) null else "Autentikasi gagal: $errString")
+                }
+
+                override fun onAuthenticationFailed() {
+                    // System dialog stays open for retry.
                 }
             }
         )
+
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         val bm = BiometricManager.from(this)
-        val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
-            BiometricManager.Authenticators.DEVICE_CREDENTIAL
         val builder = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Buka Kunci Lontar")
-            .setSubtitle("Lindungi sesi dan API key lokal di perangkat Anda")
-        if (bm.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS) {
-            builder.setAllowedAuthenticators(combined)
-        } else {
-            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
-            builder.setNegativeButtonText("Batal")
-        }
-        prompt.authenticate(builder.build())
-    }
+            .setTitle(title)
+            .setSubtitle(subtitle)
 
-    private fun showExportBundleSheet() {
-        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_export_bundle, expanded = true)
-        val etPin = view.findViewById<EditText>(R.id.etExportPin)
-        val btnGen = view.findViewById<MaterialButton>(R.id.btnGenerateExportBundle)
-        val resultBox = view.findViewById<View>(R.id.exportResultContainer)
-        val ivQr = view.findViewById<ImageView>(R.id.ivExportQr)
-        val tvPreview = view.findViewById<TextView>(R.id.tvExportBundlePreview)
-        val btnCopy = view.findViewById<MaterialButton>(R.id.btnCopyExportBundle)
-        val btnShare = view.findViewById<MaterialButton>(R.id.btnShareExportBundle)
-
-        var latestBundle = ""
-
-        btnGen.setOnClickListener {
-            val pin = etPin.text?.toString().orEmpty()
-            if (pin.trim().length < 4) {
-                showFloatingNotice("PIN minimal 4 karakter.", isError = true)
-                return@setOnClickListener
-            }
-            btnGen.isEnabled = false
-            btnGen.text = "Mengenkripsi..."
-            viewModel.exportBundleAsync(pin) { res ->
-                btnGen.isEnabled = true
-                btnGen.text = "Buat Paket & QR Code"
-                res.onSuccess { bundle ->
-                    latestBundle = bundle
-                    tvPreview.text = bundle
-                    resultBox.visibility = View.VISIBLE
-                    hideKeyboard(etPin)
-                    if (bundle.length <= 2900) {
-                        lifecycleScope.launch {
-                            val bmp = withContext(Dispatchers.Default) {
-                                runCatching {
-                                    BarcodeEncoder().encodeBitmap(bundle, BarcodeFormat.QR_CODE, 640, 640)
-                                }.getOrNull()
-                            }
-                            if (bmp != null) {
-                                ivQr.setImageBitmap(bmp)
-                                ivQr.visibility = View.VISIBLE
-                            } else {
-                                ivQr.visibility = View.GONE
-                            }
-                        }
-                    } else {
-                        ivQr.visibility = View.GONE
-                        showFloatingNotice("Paket terlalu panjang untuk QR. Gunakan Salin Teks atau Bagikan .lontar.")
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                val strongCombined = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                when {
+                    bm.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS -> {
+                        builder.setAllowedAuthenticators(combined)
                     }
-                }.onFailure { err ->
-                    showFloatingNotice(err.message ?: "Gagal membuat paket.", isError = true)
+                    bm.canAuthenticate(strongCombined) == BiometricManager.BIOMETRIC_SUCCESS -> {
+                        builder.setAllowedAuthenticators(strongCombined)
+                    }
+                    bm.canAuthenticate(BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS -> {
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+                    }
+                    else -> {
+                        builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                        builder.setNegativeButtonText("Batal")
+                    }
+                }
+            } else {
+                if (km?.isDeviceSecure == true) {
+                    @Suppress("DEPRECATION")
+                    builder.setDeviceCredentialAllowed(true)
+                } else {
+                    builder.setNegativeButtonText("Batal")
                 }
             }
-        }
-
-        btnCopy.setOnClickListener {
-            if (latestBundle.isNotEmpty()) {
-                copyToClipboard("Lontar Sync Bundle", latestBundle)
-                showFloatingNotice("String lontar1. disalin ke clipboard.")
+            prompt.authenticate(builder.build())
+        } catch (e: Exception) {
+            @Suppress("DEPRECATION")
+            val fallbackIntent = km?.createConfirmDeviceCredentialIntent(title, subtitle)
+            if (fallbackIntent != null) {
+                pendingCredentialOnSuccess = onSuccess
+                pendingCredentialOnCancel = { onCancelOrError(null) }
+                launchingExternalIntent = true
+                deviceCredentialLauncher.launch(fallbackIntent)
+            } else {
+                biometricPromptShowing = false
+                onCancelOrError("Biometrik tidak tersedia: ${e.localizedMessage}")
             }
         }
-
-        btnShare.setOnClickListener {
-            if (latestBundle.isEmpty()) return@setOnClickListener
-            try {
-                val exportDir = File(cacheDir, "exports").apply { mkdirs() }
-                val outFile = File(exportDir, "lontar-keys.lontar")
-                outFile.writeText(latestBundle, Charsets.UTF_8)
-                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, "Lontar Encrypted Keys (.lontar)")
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
-                startActivity(Intent.createChooser(shareIntent, "Bagikan berkas .lontar"))
-            } catch (_: Exception) {
-                copyToClipboard("Lontar Sync Bundle", latestBundle)
-                showFloatingNotice("String lontar1. disalin ke clipboard.")
-            }
-        }
-
-        sheet.show()
     }
 
     private fun showPromptPrefsSheet() {
         val (sheet, view) = createLontarBottomSheet(R.layout.sheet_prompt_prefs, expanded = true)
-        val chipGroup = view.findViewById<ChipGroup>(R.id.chipGroupAgentMode)
         val etSystemPrompt = view.findViewById<EditText>(R.id.etCustomSystemPrompt)
         val etTemp = view.findViewById<EditText>(R.id.etCustomTemperature)
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSavePromptPrefs)
 
         val cfg = viewModel.storedConfig.value
-        val curMode = cfg?.mode?.lowercase() ?: "build"
-        when (curMode) {
-            "plan" -> chipGroup.check(R.id.chipModePlan)
-            "study" -> chipGroup.check(R.id.chipModeStudy)
-            else -> chipGroup.check(R.id.chipModeBuild)
-        }
         etSystemPrompt.setText(cfg?.systemPrompt.orEmpty())
         etTemp.setText(cfg?.temperature?.toString().orEmpty())
 
         btnSave.setOnClickListener {
-            val mode = when (chipGroup.checkedChipId) {
-                R.id.chipModePlan -> "plan"
-                R.id.chipModeStudy -> "study"
-                else -> "build"
-            }
             val rawTemp = etTemp.text?.toString()?.trim().orEmpty()
             val parsedTemp = if (rawTemp.isEmpty()) {
                 null
@@ -2416,7 +2314,7 @@ class MainActivity : AppCompatActivity() {
                 n
             }
             viewModel.updatePromptPreferences(
-                mode = mode,
+                mode = cfg?.mode ?: "build",
                 systemPrompt = etSystemPrompt.text?.toString().orEmpty(),
                 temperature = parsedTemp
             )
@@ -2439,8 +2337,10 @@ class MainActivity : AppCompatActivity() {
                 putExtra(Intent.EXTRA_SUBJECT, "Cadangan Sesi Lontar (.json)")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
+            launchingExternalIntent = true
             startActivity(Intent.createChooser(shareIntent, "Simpan atau bagikan cadangan sesi (.json)"))
         } catch (_: Exception) {
+            launchingExternalIntent = false
             copyToClipboard("Lontar Sessions JSON", json)
             showFloatingNotice("JSON cadangan sesi disalin ke clipboard.")
         }
@@ -2449,7 +2349,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentInstalledVersionName(): String {
         return runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.0"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.1"
     }
 
     private fun checkAppUpdateFromGitHub() {

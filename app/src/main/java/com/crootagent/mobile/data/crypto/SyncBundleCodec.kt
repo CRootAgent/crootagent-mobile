@@ -6,8 +6,11 @@ import com.crootagent.mobile.data.model.StoredLontarConfig
 import com.crootagent.mobile.data.model.SyncPayloadV1
 import com.crootagent.mobile.data.model.SyncProviderEntry
 import com.google.gson.Gson
+import java.io.ByteArrayOutputStream
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
@@ -17,12 +20,14 @@ import javax.crypto.spec.SecretKeySpec
 object SyncBundleCodec {
 
     private const val PREFIX = "lontar1"
+    private const val PREFIX_Z = "lontar1z"
     private const val ITERATIONS = 210_000
     private const val KEY_BITS = 256
     private const val TAG_BITS = 128
     private const val MAX_BUNDLE_CHARS = 1_048_576
     private const val MIN_PIN_CHARS = 4
     private val AAD = "lontar-sync-v1".toByteArray(Charsets.UTF_8)
+    private val AAD_Z = "lontar-sync-v1z".toByteArray(Charsets.UTF_8)
     private val gson = Gson()
     private val b64Encoder = Base64.getUrlEncoder().withoutPadding()
     private val b64Decoder = Base64.getUrlDecoder()
@@ -91,15 +96,81 @@ object SyncBundleCodec {
         ).joinToString(".")
     }
 
+    private fun deflateRaw(input: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
+        return try {
+            deflater.setInput(input)
+            deflater.finish()
+            val out = ByteArrayOutputStream(input.size)
+            val buf = ByteArray(4096)
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n <= 0) break
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        } finally {
+            deflater.end()
+        }
+    }
+
+    private fun inflateRaw(input: ByteArray): ByteArray {
+        val inflater = Inflater(true)
+        return try {
+            inflater.setInput(input)
+            val out = ByteArrayOutputStream(input.size * 2)
+            val buf = ByteArray(4096)
+            var total = 0
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n == 0) {
+                    if (inflater.needsInput() || inflater.needsDictionary()) break
+                } else {
+                    total += n
+                    if (total > MAX_BUNDLE_CHARS) {
+                        throw IllegalArgumentException("Payload hasil dekompresi melebihi batas 1 MiB.")
+                    }
+                    out.write(buf, 0, n)
+                }
+            }
+            out.toByteArray()
+        } finally {
+            inflater.end()
+        }
+    }
+
+    fun encryptCompactZ(payload: SyncPayloadV1, pin: String): String {
+        validatePin(pin)
+        val rng = SecureRandom()
+        val salt = ByteArray(16).also { rng.nextBytes(it) }
+        val iv = ByteArray(12).also { rng.nextBytes(it) }
+        val key = deriveAesKey(pin, salt)
+
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(AAD_Z)
+        val jsonBytes = gson.toJson(payload).toByteArray(Charsets.UTF_8)
+        val compressed = deflateRaw(jsonBytes)
+        val ciphertext = cipher.doFinal(compressed)
+
+        return listOf(
+            PREFIX_Z,
+            b64Encoder.encodeToString(salt),
+            b64Encoder.encodeToString(iv),
+            b64Encoder.encodeToString(ciphertext)
+        ).joinToString(".")
+    }
+
     fun decrypt(bundle: String, pin: String): SyncPayloadV1 {
         validatePin(pin)
         if (bundle.length > MAX_BUNDLE_CHARS) {
             throw IllegalArgumentException("Ukuran paket Lontar melebihi batas maksimum 1 MiB.")
         }
         val parts = bundle.trim().split('.')
-        if (parts.size != 4 || parts[0] != PREFIX) {
+        if (parts.size != 4 || (parts[0] != PREFIX && parts[0] != PREFIX_Z)) {
             throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
         }
+        val isCompressed = parts[0] == PREFIX_Z
 
         val salt: ByteArray
         val iv: ByteArray
@@ -116,14 +187,22 @@ object SyncBundleCodec {
             throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
         }
 
-        val plaintextBytes = try {
+        val decryptedBytes = try {
             val key = deriveAesKey(pin, salt)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(if (isCompressed) AAD_Z else AAD)
             cipher.doFinal(ciphertext)
         } catch (_: Exception) {
             throw IllegalArgumentException("PIN salah atau format paket Lontar tidak valid.")
+        }
+
+        val plaintextBytes = try {
+            if (isCompressed) inflateRaw(decryptedBytes) else decryptedBytes
+        } catch (e: IllegalArgumentException) {
+            throw e
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Data terkompresi paket Lontar rusak.")
         }
 
         val payload = try {
@@ -145,9 +224,25 @@ object SyncBundleCodec {
     ): StoredLontarConfig {
         val base = if (replaceAll || existing == null) StoredLontarConfig() else existing
 
-        val candidateDefault = canonicalProviderName(payload.defaultProvider)
+        // Gson reflection can assign null to non-null Kotlin collections when compact payloads omit empty keys.
+        @Suppress("USELESS_ELVIS")
+        val payloadProviders = payload.providers ?: emptyMap()
+        @Suppress("USELESS_ELVIS")
+        val payloadCustom = payload.customProviders ?: emptyMap()
+        @Suppress("USELESS_ELVIS")
+        val payloadRecent = payload.recentModels ?: emptyList()
+        @Suppress("USELESS_ELVIS")
+        val payloadSynced = payload.syncedModels ?: emptyMap()
+        @Suppress("USELESS_ELVIS")
+        val payloadHidden = payload.hiddenModels ?: emptyList()
+        @Suppress("USELESS_ELVIS")
+        val payloadSource = payload.source ?: ""
+        @Suppress("USELESS_ELVIS")
+        val payloadDefault = payload.defaultProvider ?: ""
+
+        val candidateDefault = canonicalProviderName(payloadDefault)
         val mergedProviders = base.providers.toMutableMap()
-        payload.providers.forEach { (rawId, entry) ->
+        payloadProviders.forEach { (rawId, entry) ->
             val canon = canonicalProviderName(rawId)
             val prev = mergedProviders[canon]
             val nextKey = entry.apiKey?.trim()?.takeIf { it.isNotEmpty() } ?: prev?.apiKey
@@ -176,7 +271,7 @@ object SyncBundleCodec {
         }
 
         val mergedCustom = base.customProviders.toMutableMap()
-        payload.customProviders.forEach { (rawId, cp) ->
+        payloadCustom.forEach { (rawId, cp) ->
             val canon = canonicalProviderName(rawId)
             val cleanUrl = normalizeCustomBaseUrl(cp.baseUrl)
             if (canon.isNotEmpty() && cleanUrl.isNotEmpty()) {
@@ -190,7 +285,7 @@ object SyncBundleCodec {
         }
 
         val dedupRecent = mutableListOf<RecentModelEntry>()
-        for (item in payload.recentModels + base.recentModels) {
+        for (item in payloadRecent + base.recentModels) {
             val pid = canonicalProviderName(item.providerId)
             val mid = item.modelId.trim()
             if (pid.isEmpty() || mid.isEmpty()) continue
@@ -201,13 +296,13 @@ object SyncBundleCodec {
         }
 
         val mergedSynced = base.syncedModels.toMutableMap()
-        payload.syncedModels.forEach { (rawId, models) ->
+        payloadSynced.forEach { (rawId, models) ->
             val canon = canonicalProviderName(rawId)
             val existingModels = mergedSynced[canon].orEmpty()
             mergedSynced[canon] = (existingModels + models).distinct()
         }
 
-        val payloadHiddenKeys = payload.hiddenModels.mapNotNull { entry ->
+        val payloadHiddenKeys = payloadHidden.mapNotNull { entry ->
             val pid = canonicalProviderName(entry.providerId)
             val mid = entry.modelId.trim()
             if (pid.isEmpty() || mid.isEmpty()) null else "$pid::$mid"
@@ -225,10 +320,12 @@ object SyncBundleCodec {
             recentModels = dedupRecent.take(8),
             syncedModels = mergedSynced,
             hiddenModels = mergedHidden,
-            lastSyncSource = payload.source,
+            lastSyncSource = payloadSource,
             language = base.language,
             mode = base.mode,
-            autoFailover = base.autoFailover
+            autoFailover = base.autoFailover,
+            systemPrompt = base.systemPrompt,
+            temperature = base.temperature
         )
 
         val resolvedDefault = if (

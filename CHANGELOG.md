@@ -1,5 +1,13 @@
 # Changelog Lontar Mobile (Android)
 
+## v4.1
+
+### Perbaikan & Penyederhanaan Fokus Mobile
+- **Kamera Pindai QR Mode Portrait:** Subclass `PortraitCaptureActivity` kini mengunci kamera QR dalam orientasi tegak (portrait), bukan landscape bawaan ZXing.
+- **Dukungan Paket QR Kompresi `lontar1z.`:** Pemindai QR dan dialog impor kini mendukung paket ringkas terkompresi `lontar1z.` (deflate-raw + AES-256-GCM) dari Lontar CLI & Web v4.1 sambil tetap kompatibel penuh dengan `lontar1.`.
+- **Perbaikan Kunci Biometrik / PIN Perangkat:** Switch biometrik kini langsung menguji autentikasi saat diaktifkan, mengunci otomatis ketika aplikasi keluar ke background (`onStop`), dan menunggu jendela aktif (`onWindowFocusChanged`) agar dialog biometrik/PIN tidak tertutup diam-diam di Android 11-14 (tidak ikut terkunci saat kembali dari kamera QR, galeri, atau pemilih berkas).
+- **Android Kembali Fokus Import-Only:** Menghapus menu input API key/endpoint manual, ekspor paket/QR, dan pilihan mode kerja (Build/Plan/Study) dari Android karena pengaturan tersebut dikhususkan untuk Lontar CLI dan Web. Tampilan info endpoint aktif dan token usage tetap tampil secara read-only.
+
 ## v4.0
 
 ### Fitur Baru (Wave 3: Ekosistem, Suara, Keamanan & Cadangan)

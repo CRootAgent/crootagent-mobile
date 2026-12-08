@@ -105,22 +105,27 @@ class SessionBackupCodecTest {
     }
 
     @Test
-    fun exportBundleFromStoredConfigRoundtripsCleanly() {
+    fun compactCompressedBundleLontar1zRoundtripsCleanly() {
         val cfg = StoredLontarConfig(
             defaultProvider = "gemini",
             language = "id",
-            mode = "plan",
             providers = mapOf(
                 "gemini" to SyncProviderEntry(apiKey = "AIza-test-1234", model = "gemini-2.5-flash")
             )
         )
-        val payload = SyncBundleCodec.toSyncPayload(cfg, source = "android")
-        val bundle = SyncBundleCodec.encrypt(payload, "4321")
-        assertTrue(bundle.startsWith("lontar1."))
+        val payload = SyncBundleCodec.toSyncPayload(cfg, source = "cli")
+        val full = SyncBundleCodec.encrypt(payload, "4321")
+        val compactZ = SyncBundleCodec.encryptCompactZ(payload, "4321")
+        assertTrue(compactZ.startsWith("lontar1z."))
+        assertTrue(compactZ.length <= full.length)
 
-        val decoded = SyncBundleCodec.decrypt(bundle, "4321")
-        assertEquals("android", decoded.source)
+        val decoded = SyncBundleCodec.decrypt(compactZ, "4321")
+        assertEquals("cli", decoded.source)
         assertEquals("gemini", decoded.defaultProvider)
         assertEquals("AIza-test-1234", decoded.providers["gemini"]?.apiKey)
+
+        val stored = SyncBundleCodec.toStoredConfig(null, decoded, replaceAll = true)
+        assertEquals("gemini", stored.defaultProvider)
+        assertEquals("AIza-test-1234", stored.providers["gemini"]?.apiKey)
     }
 }
