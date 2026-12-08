@@ -15,6 +15,7 @@ import com.crootagent.mobile.data.model.StoredLontarConfig
 import com.crootagent.mobile.data.model.TokenUsageSummary
 import com.crootagent.mobile.data.repository.AgentRepository
 import com.crootagent.mobile.data.storage.ConfigStorage
+import com.crootagent.mobile.data.storage.SessionBackupCodec
 import com.crootagent.mobile.data.storage.SessionStateSnapshot
 import com.crootagent.mobile.data.storage.SessionStorage
 import kotlinx.coroutines.CancellationException
@@ -757,6 +758,60 @@ class AgentViewModel(
     fun clearMessages() {
         setAndPersistMessages(emptyList())
         applyLoadedConfig(_storedConfig.value)
+    }
+
+    fun updatePromptPreferences(mode: String, systemPrompt: String, temperature: Double?) {
+        val cleanMode = when (mode.lowercase()) {
+            "plan", "study" -> mode.lowercase()
+            else -> "build"
+        }
+        val cleanTemp = temperature?.takeIf { it in 0.0..2.0 }
+        val base = _storedConfig.value ?: StoredLontarConfig()
+        val updated = base.copy(
+            mode = cleanMode,
+            systemPrompt = systemPrompt.trim().take(8000),
+            temperature = cleanTemp
+        )
+        storage.save(updated)
+        applyLoadedConfig(updated)
+        _noticeEvent.value = "Preferensi mode ($cleanMode) & prompt disimpan." to false
+    }
+
+    fun exportBundleAsync(pin: String, onDone: (Result<String>) -> Unit) {
+        val cfg = _storedConfig.value
+        if (cfg == null || !cfg.hasAnyConfiguredProvider()) {
+            onDone(Result.failure(IllegalStateException("Belum ada kredensial untuk diekspor.")))
+            return
+        }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                runCatching {
+                    val payload = SyncBundleCodec.toSyncPayload(cfg, source = "android")
+                    SyncBundleCodec.encrypt(payload, pin)
+                }
+            }
+            onDone(result)
+        }
+    }
+
+    fun exportSessionsBackupJson(): String {
+        return SessionBackupCodec.exportJson(_sessions.value.orEmpty())
+    }
+
+    fun restoreSessionsBackupJson(rawJson: String): Result<Int> {
+        return runCatching {
+            val imported = SessionBackupCodec.parseJson(rawJson)
+            val merged = SessionBackupCodec.mergeSessions(_sessions.value.orEmpty(), imported)
+            val activeId = _activeSessionId.value?.takeIf { id -> merged.any { it.id == id } }
+                ?: merged.first().id
+            val activeSess = merged.first { it.id == activeId }
+            _sessions.value = merged
+            _activeSessionId.value = activeId
+            _messages.value = activeSess.messages
+            updateTokenSummary(activeSess.messages)
+            sessionStorage?.saveSessions(SessionStateSnapshot(activeId, merged))
+            imported.size
+        }
     }
 
     companion object {

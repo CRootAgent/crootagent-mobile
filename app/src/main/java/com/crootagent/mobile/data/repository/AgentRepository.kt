@@ -255,7 +255,14 @@ class AgentRepository(
         }
 
         val cleanHistory = sanitizeConversationHistory(history)
-        val systemPrompt = LontarI18n.modeSystemPrompt(config.mode, config.language)
+        val baseSystemPrompt = LontarI18n.modeSystemPrompt(config.mode, config.language)
+        val customSys = config.systemPrompt.trim()
+        val systemPrompt = if (customSys.isNotEmpty()) {
+            "$baseSystemPrompt\n\nInstruksi Tambahan Pengguna:\n$customSys"
+        } else {
+            baseSystemPrompt
+        }
+        val temperature = config.temperature?.takeIf { it in 0.0..2.0 }
         val baseChars = systemPrompt.length +
             cleanHistory.sumOf { it.content.length } +
             prompt.length +
@@ -282,6 +289,7 @@ class AgentRepository(
                     apiKey = apiKey,
                     model = modelToUse,
                     systemPrompt = systemPrompt,
+                    temperature = temperature,
                     history = cleanHistory,
                     rawUserPrompt = prompt,
                     attachments = attachments,
@@ -342,6 +350,7 @@ class AgentRepository(
         apiKey: String,
         model: String,
         systemPrompt: String,
+        temperature: Double?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -350,13 +359,13 @@ class AgentRepository(
     ): ProviderReply {
         return when (providerId) {
             "gemini" -> callGeminiStreaming(
-                baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+                baseUrl, apiKey, model, systemPrompt, temperature, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
             )
             "anthropic" -> callAnthropicStreaming(
-                baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+                baseUrl, apiKey, model, systemPrompt, temperature, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
             )
             else -> callOpenAiStreaming(
-                providerId, baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+                providerId, baseUrl, apiKey, model, systemPrompt, temperature, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
             )
         }
     }
@@ -366,6 +375,7 @@ class AgentRepository(
         apiKey: String,
         model: String,
         systemPrompt: String,
+        temperature: Double?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -412,6 +422,11 @@ class AgentRepository(
                 })
             })
             add("contents", contents)
+            if (temperature != null) {
+                add("generationConfig", JsonObject().apply {
+                    addProperty("temperature", temperature)
+                })
+            }
         }
 
         val req = Request.Builder()
@@ -475,6 +490,7 @@ class AgentRepository(
         apiKey: String,
         model: String,
         systemPrompt: String,
+        temperature: Double?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -523,6 +539,9 @@ class AgentRepository(
             addProperty("max_tokens", 4096)
             addProperty("system", systemPrompt)
             addProperty("stream", true)
+            if (temperature != null) {
+                addProperty("temperature", temperature.coerceIn(0.0, 1.0))
+            }
             add("messages", msgs)
         }
 
@@ -577,6 +596,7 @@ class AgentRepository(
         apiKey: String,
         model: String,
         systemPrompt: String,
+        temperature: Double?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -651,6 +671,9 @@ class AgentRepository(
             addProperty("model", model)
             add("messages", msgs)
             addProperty("stream", true)
+            if (temperature != null) {
+                addProperty("temperature", temperature)
+            }
             if (providerId != "ollama") {
                 add("stream_options", JsonObject().apply {
                     addProperty("include_usage", true)

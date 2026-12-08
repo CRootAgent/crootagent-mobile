@@ -2,7 +2,9 @@ package com.crootagent.mobile
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,9 +13,16 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -35,6 +44,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
@@ -52,8 +63,10 @@ import com.crootagent.mobile.data.attachments.AndroidAttachmentReader
 import com.crootagent.mobile.data.attachments.AttachmentExtractor
 import com.crootagent.mobile.data.i18n.LontarI18n
 import com.crootagent.mobile.data.model.ChatAttachment
+import com.crootagent.mobile.data.model.ChatMessage
 import com.crootagent.mobile.data.model.ChatSession
 import com.crootagent.mobile.data.model.StoredLontarConfig
+import com.crootagent.mobile.data.storage.SessionBackupCodec
 import com.crootagent.mobile.databinding.ActivityMainBinding
 import com.crootagent.mobile.ui.adapter.ChatAdapter
 import com.crootagent.mobile.ui.adapter.ModelChoiceAdapter
@@ -66,7 +79,16 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.gson.JsonParser
+import com.google.zxing.BarcodeFormat
+import com.journeyapps.barcodescanner.BarcodeEncoder
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 
 class MainActivity : AppCompatActivity() {
@@ -95,6 +117,14 @@ class MainActivity : AppCompatActivity() {
     private var isRestoringDraft: Boolean = false
     private val calmInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private var hideNoticeRunnable: Runnable? = null
+    private var sessionSearchQuery: String = ""
+    private var allSessionsCache: List<ChatSession> = emptyList()
+    private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var pendingTtsMessage: ChatMessage? = null
+    private var speakingMessageId: String? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var biometricUnlocked: Boolean = false
 
     private val uiPrefs by lazy { getSharedPreferences(PREFS_UI, Context.MODE_PRIVATE) }
 
@@ -174,6 +204,56 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val qrScannerLauncher = registerForActivityResult(ScanContract()) { result ->
+        val scanned = result.contents?.trim().orEmpty()
+        if (scanned.isEmpty()) return@registerForActivityResult
+        activeImportEditBox?.setText(scanned)
+        if (scanned.startsWith("lontar1.")) {
+            showFloatingNotice("QR lontar1. dipindai. Masukkan PIN lalu konfirmasi.")
+        } else {
+            showFloatingNotice("QR dipindai, tetapi tidak diawali lontar1.", isError = true)
+        }
+    }
+
+    private val voiceInputLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+        val spoken = matches?.firstOrNull()?.trim().orEmpty()
+        if (spoken.isEmpty()) return@registerForActivityResult
+        val existing = binding.etPrompt.text?.toString()?.trim().orEmpty()
+        val merged = if (existing.isEmpty()) spoken else "$existing $spoken"
+        binding.etPrompt.setText(merged)
+        binding.etPrompt.setSelection(merged.length)
+        binding.etPrompt.requestFocus()
+    }
+
+    private val openBackupJsonDocument = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        lifecycleScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = contentResolver.openInputStream(uri)?.use { stream ->
+                        AttachmentExtractor.readBoundedBytes(stream, 10 * 1024 * 1024, "cadangan-sesi.json")
+                    } ?: ByteArray(0)
+                    bytes.toString(Charsets.UTF_8)
+                }
+            }
+            readResult.onSuccess { raw ->
+                viewModel.restoreSessionsBackupJson(raw).onSuccess { count ->
+                    showFloatingNotice("$count sesi berhasil dipulihkan dari cadangan.")
+                }.onFailure { err ->
+                    showFloatingNotice(err.message ?: "Gagal memulihkan cadangan sesi.", isError = true)
+                }
+            }.onFailure { err ->
+                showFloatingNotice("Gagal membaca berkas: ${err.localizedMessage}", isError = true)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -197,7 +277,24 @@ class MainActivity : AppCompatActivity() {
         applyThemeResources(this, resources.configuration)
         setupListeners()
         setupObservers()
+        setupNetworkMonitor()
+        checkBiometricGateOnLaunch()
         handleIncomingShareIntent(intent)
+    }
+
+    override fun onDestroy() {
+        networkCallback?.let { cb ->
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
+        runCatching {
+            tts?.stop()
+            tts?.shutdown()
+        }
+        tts = null
+        ttsReady = false
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -327,6 +424,7 @@ class MainActivity : AppCompatActivity() {
         binding.etPrompt.setTextColor(textPrimary)
         binding.etPrompt.setHintTextColor(textSecondary)
         binding.btnAttachFile.imageTintList = ColorStateList.valueOf(primary)
+        binding.btnVoiceInput.imageTintList = ColorStateList.valueOf(textSecondary)
 
         val loading = viewModel.isLoading.value == true
         val accentRust = ContextCompat.getColor(themedCtx, R.color.accent_rust)
@@ -337,6 +435,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnCloseSidebar.imageTintList = ColorStateList.valueOf(textPrimary)
         binding.btnNewSession.backgroundTintList = ColorStateList.valueOf(primary)
         binding.btnNewSession.setTextColor(onPrimaryInk)
+        binding.etSearchSessions.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_search_bar)
+        binding.etSearchSessions.setTextColor(textPrimary)
+        binding.etSearchSessions.setHintTextColor(textSecondary)
         binding.btnSidebarImport.backgroundTintList = ColorStateList.valueOf(primaryContainer)
         binding.btnSidebarImport.setTextColor(onPrimaryContainer)
         binding.btnSidebarSettings.setTextColor(textPrimary)
@@ -350,9 +451,15 @@ class MainActivity : AppCompatActivity() {
         binding.tvSetupPrivacyNote.setTextColor(textSecondary)
         binding.btnSetupPickFile.backgroundTintList = ColorStateList.valueOf(primaryContainer)
         binding.btnSetupPickFile.setTextColor(onPrimaryContainer)
+        binding.btnSetupScanQr.setTextColor(primary)
         binding.btnSetupActivate.backgroundTintList = ColorStateList.valueOf(primary)
         binding.btnSetupActivate.setTextColor(onPrimaryInk)
         binding.btnSetupManualConfig.setTextColor(primary)
+        binding.biometricLockOverlay.setBackgroundColor(bgDark)
+        binding.tvBiometricTitle.setTextColor(textPrimary)
+        binding.tvBiometricSub.setTextColor(textSecondary)
+        binding.btnUnlockBiometric.backgroundTintList = ColorStateList.valueOf(primary)
+        binding.btnUnlockBiometric.setTextColor(onPrimaryInk)
         binding.etSetupBundle.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_search_bar)
         binding.etSetupBundle.setTextColor(textPrimary)
         binding.etSetupBundle.setHintTextColor(textSecondary)
@@ -414,6 +521,10 @@ class MainActivity : AppCompatActivity() {
             onDeleteMessage = { msg ->
                 binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 viewModel.deleteMessage(msg.id)
+            },
+            onSpeakMessage = { msg ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                toggleSpeakMessage(msg)
             }
         )
 
@@ -554,11 +665,13 @@ class MainActivity : AppCompatActivity() {
     private fun setupListeners() {
         bindCalmPress(
             binding.btnSetupPickFile,
+            binding.btnSetupScanQr,
             binding.btnSetupActivate,
             binding.btnOpenSidebar,
             binding.btnTopModelSelector,
             binding.btnCompactChat,
             binding.btnAttachFile,
+            binding.btnVoiceInput,
             binding.btnSend,
             binding.btnNewSession,
             binding.btnSidebarImport,
@@ -568,6 +681,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnSetupPickFile.setOnClickListener {
             activeImportEditBox = binding.etSetupBundle
             openBundleDocument.launch(arrayOf("*/*"))
+        }
+        binding.btnSetupScanQr.setOnClickListener {
+            activeImportEditBox = binding.etSetupBundle
+            launchQrScanner()
+        }
+        binding.btnUnlockBiometric.setOnClickListener {
+            promptBiometricUnlock()
         }
         binding.btnSetupActivate.setOnClickListener {
             val bundle = binding.etSetupBundle.text?.toString().orEmpty()
@@ -617,6 +737,18 @@ class MainActivity : AppCompatActivity() {
         binding.btnSidebarSettings.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             showSettingsSheet()
+        }
+        binding.etSearchSessions.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                sessionSearchQuery = s?.toString().orEmpty()
+                applySessionListFilter()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        binding.btnVoiceInput.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            launchVoiceInput()
         }
 
         binding.etPrompt.addTextChangedListener(object : TextWatcher {
@@ -671,7 +803,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.sessions.observe(this) { sessions ->
-            sessionAdapter.submitList(sessions)
+            allSessionsCache = sessions
+            applySessionListFilter()
         }
 
         viewModel.activeSessionId.observe(this) { sid ->
@@ -726,6 +859,7 @@ class MainActivity : AppCompatActivity() {
             }
             binding.etPrompt.isEnabled = ready
             binding.btnAttachFile.isEnabled = ready
+            binding.btnVoiceInput.isEnabled = ready
             val lang = viewModel.language.value ?: "id"
             applyLocalizedChrome(lang, ready, viewModel.isLoading.value == true)
         }
@@ -1387,15 +1521,22 @@ class MainActivity : AppCompatActivity() {
         val (sheet, view) = createLontarBottomSheet(R.layout.sheet_settings, expanded = true)
 
         val tvSummary = view.findViewById<TextView>(R.id.tvConfigSummary)
+        val tvPromptPrefsSub = view.findViewById<TextView>(R.id.tvSettingsPromptPrefsSub)
         val tvModelSub = view.findViewById<TextView>(R.id.tvSettingsActiveModelSub)
         val tvEndpointSub = view.findViewById<TextView>(R.id.tvSettingsEndpointSub)
         val tvLangSub = view.findViewById<TextView>(R.id.tvSettingsLangSub)
         val swFailover = view.findViewById<MaterialSwitch>(R.id.swAutoFailover)
+        val swBiometric = view.findViewById<MaterialSwitch>(R.id.swBiometricLock)
 
         val cfg = viewModel.storedConfig.value
         val usage = viewModel.sessionTokenTotals.value
         val langMeta = LontarI18n.languageFor(viewModel.language.value)
         tvLangSub.text = "Sistem Android: ${langMeta.nativeName}"
+
+        val modeLabel = (cfg?.mode ?: "build").replaceFirstChar { it.uppercase() }
+        val tempLabel = cfg?.temperature?.let { " · T=$it" }.orEmpty()
+        val sysLabel = if (!cfg?.systemPrompt.isNullOrBlank()) " · Prompt kustom aktif" else ""
+        tvPromptPrefsSub.text = "Mode $modeLabel$tempLabel$sysLabel"
 
         if (cfg != null && cfg.hasAnyConfiguredProvider()) {
             val activeCount = cfg.providers.count { !it.value.apiKey.isNullOrBlank() } + cfg.customProviders.size
@@ -1412,9 +1553,31 @@ class MainActivity : AppCompatActivity() {
         swFailover.isChecked = cfg?.autoFailover ?: true
         swFailover.setOnCheckedChangeListener { _, checked -> viewModel.setAutoFailover(checked) }
 
+        swBiometric.isChecked = uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        swBiometric.setOnCheckedChangeListener { _, checked ->
+            if (checked && !canUseDeviceBiometric()) {
+                swBiometric.isChecked = false
+                showFloatingNotice("Aktifkan kunci layar / biometrik di Pengaturan HP terlebih dahulu.", isError = true)
+                return@setOnCheckedChangeListener
+            }
+            uiPrefs.edit().putBoolean(KEY_BIOMETRIC_LOCK, checked).apply()
+            showFloatingNotice(
+                if (checked) "Kunci biometrik diaktifkan untuk pembukaan berikutnya."
+                else "Kunci biometrik dimatikan."
+            )
+        }
+
         view.findViewById<View>(R.id.rowSettingsImport).setOnClickListener {
             sheet.dismiss()
             showImportBundleSheet()
+        }
+        view.findViewById<View>(R.id.rowSettingsExportKeys).setOnClickListener {
+            sheet.dismiss()
+            showExportBundleSheet()
+        }
+        view.findViewById<View>(R.id.rowSettingsPromptPrefs).setOnClickListener {
+            sheet.dismiss()
+            showPromptPrefsSheet()
         }
         view.findViewById<View>(R.id.rowSettingsModels).setOnClickListener {
             sheet.dismiss()
@@ -1427,6 +1590,18 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.rowSettingsExportMd).setOnClickListener {
             sheet.dismiss()
             shareCurrentSessionMarkdown()
+        }
+        view.findViewById<View>(R.id.rowSettingsBackupJson).setOnClickListener {
+            sheet.dismiss()
+            shareSessionsBackupJson()
+        }
+        view.findViewById<View>(R.id.rowSettingsRestoreJson).setOnClickListener {
+            sheet.dismiss()
+            openBackupJsonDocument.launch(arrayOf("application/json", "text/*", "*/*"))
+        }
+        view.findViewById<View>(R.id.rowSettingsCheckUpdate).setOnClickListener {
+            sheet.dismiss()
+            checkAppUpdateFromGitHub()
         }
         view.findViewById<View>(R.id.rowSettingsLegal).setOnClickListener {
             sheet.dismiss()
@@ -1600,6 +1775,7 @@ class MainActivity : AppCompatActivity() {
 
         val tvStatus = view.findViewById<TextView>(R.id.tvSyncStatus)
         val btnPick = view.findViewById<MaterialButton>(R.id.btnPickLontarFile)
+        val btnScanQr = view.findViewById<MaterialButton>(R.id.btnScanQrBundle)
         val etBundle = view.findViewById<EditText>(R.id.etBundleText)
         val etPin = view.findViewById<EditText>(R.id.etSyncPin)
         val cbReplace = view.findViewById<CheckBox>(R.id.cbReplaceExisting)
@@ -1615,6 +1791,10 @@ class MainActivity : AppCompatActivity() {
 
         btnPick.setOnClickListener {
             openBundleDocument.launch(arrayOf("*/*"))
+        }
+        btnScanQr.setOnClickListener {
+            activeImportEditBox = etBundle
+            launchQrScanner()
         }
         btnConfirm.setOnClickListener {
             val bundle = etBundle.text?.toString().orEmpty()
@@ -1899,6 +2079,452 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
+    private fun applySessionListFilter() {
+        val q = sessionSearchQuery.trim().lowercase()
+        val filtered = if (q.isEmpty()) {
+            allSessionsCache
+        } else {
+            allSessionsCache.filter { sess ->
+                sess.title.lowercase().contains(q) ||
+                    sess.messages.any { it.content.lowercase().contains(q) }
+            }
+        }
+        sessionAdapter.submitList(filtered)
+    }
+
+    private fun launchQrScanner() {
+        runWithRuntimePermission(
+            Manifest.permission.CAMERA,
+            "Izin Kamera untuk Pindai QR",
+            "Kamera digunakan untuk memindai QR code paket lontar1. dari Lontar CLI atau Web."
+        ) {
+            val opts = ScanOptions().apply {
+                setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                setPrompt("Arahkan kamera ke QR paket lontar1.")
+                setBeepEnabled(false)
+                setOrientationLocked(false)
+            }
+            qrScannerLauncher.launch(opts)
+        }
+    }
+
+    private fun ttsLocaleForCode(code: String?): Locale {
+        return when (LontarI18n.normalizeCode(code)) {
+            "en" -> Locale.US
+            "ja" -> Locale.JAPAN
+            "zh" -> Locale.SIMPLIFIED_CHINESE
+            "ko" -> Locale.KOREA
+            "ar" -> Locale("ar", "SA")
+            "es" -> Locale("es", "ES")
+            "fr" -> Locale.FRANCE
+            "de" -> Locale.GERMANY
+            "pt" -> Locale("pt", "BR")
+            "ru" -> Locale("ru", "RU")
+            "hi" -> Locale("hi", "IN")
+            else -> Locale("id", "ID")
+        }
+    }
+
+    private fun launchVoiceInput() {
+        val locale = ttsLocaleForCode(viewModel.language.value)
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale.toLanguageTag())
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan prompt untuk Lontar...")
+        }
+        try {
+            voiceInputLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            showFloatingNotice("Layanan pengenalan suara belum tersedia di perangkat ini.", isError = true)
+        }
+    }
+
+    private fun stripMarkdownForTts(raw: String): String {
+        return raw
+            .replace(Regex("```[\\s\\S]*?```"), " blok kode ")
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
+            .replace(Regex("[`*_~#>]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(3800)
+    }
+
+    private fun toggleSpeakMessage(msg: ChatMessage) {
+        if (speakingMessageId == msg.id) {
+            tts?.stop()
+            speakingMessageId = null
+            chatAdapter.setSpeakingMessageId(null)
+            return
+        }
+        if (tts == null) {
+            pendingTtsMessage = msg
+            tts = TextToSpeech(this) { status ->
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) {
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            runOnUiThread {
+                                if (speakingMessageId == utteranceId) {
+                                    speakingMessageId = null
+                                    chatAdapter.setSpeakingMessageId(null)
+                                }
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Android API")
+                        override fun onError(utteranceId: String?) {
+                            runOnUiThread {
+                                if (speakingMessageId == utteranceId) {
+                                    speakingMessageId = null
+                                    chatAdapter.setSpeakingMessageId(null)
+                                }
+                            }
+                        }
+                    })
+                    val queued = pendingTtsMessage
+                    pendingTtsMessage = null
+                    if (queued != null) {
+                        runOnUiThread { speakReadyMessage(queued) }
+                    }
+                } else {
+                    pendingTtsMessage = null
+                    runOnUiThread {
+                        showFloatingNotice("Mesin Text-to-Speech tidak tersedia.", isError = true)
+                    }
+                }
+            }
+            return
+        }
+        if (!ttsReady) {
+            pendingTtsMessage = msg
+            return
+        }
+        speakReadyMessage(msg)
+    }
+
+    private fun speakReadyMessage(msg: ChatMessage) {
+        val clean = stripMarkdownForTts(msg.content)
+        if (clean.isEmpty()) return
+        tts?.language = ttsLocaleForCode(viewModel.language.value)
+        speakingMessageId = msg.id
+        chatAdapter.setSpeakingMessageId(msg.id)
+        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, msg.id)
+    }
+
+    private fun setupNetworkMonitor() {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val checkCurrent: () -> Boolean = {
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) }
+            caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }
+        updateOfflineBanner(checkCurrent())
+
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                runOnUiThread { updateOfflineBanner(true) }
+            }
+
+            override fun onLost(network: Network) {
+                runOnUiThread { updateOfflineBanner(checkCurrent()) }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val hasNet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                runOnUiThread { updateOfflineBanner(hasNet) }
+            }
+        }
+        networkCallback = cb
+        val req = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { cm.registerNetworkCallback(req, cb) }
+    }
+
+    private fun updateOfflineBanner(isOnline: Boolean) {
+        binding.offlineBanner.visibility = if (isOnline) View.GONE else View.VISIBLE
+    }
+
+    private fun canUseDeviceBiometric(): Boolean {
+        val bm = BiometricManager.from(this)
+        val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        return bm.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS ||
+            bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+
+    private fun checkBiometricGateOnLaunch() {
+        val enabled = uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
+        if (!enabled || biometricUnlocked || !canUseDeviceBiometric()) {
+            binding.biometricLockOverlay.visibility = View.GONE
+            return
+        }
+        binding.biometricLockOverlay.visibility = View.VISIBLE
+        binding.biometricLockOverlay.post { promptBiometricUnlock() }
+    }
+
+    private fun promptBiometricUnlock() {
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    biometricUnlocked = true
+                    binding.biometricLockOverlay.visibility = View.GONE
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (errorCode != BiometricPrompt.ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.ERROR_NEGATIVE_BUTTON
+                    ) {
+                        showFloatingNotice("Autentikasi dibatalkan: $errString", isError = true)
+                    }
+                }
+            }
+        )
+        val bm = BiometricManager.from(this)
+        val combined = BiometricManager.Authenticators.BIOMETRIC_WEAK or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val builder = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Buka Kunci Lontar")
+            .setSubtitle("Lindungi sesi dan API key lokal di perangkat Anda")
+        if (bm.canAuthenticate(combined) == BiometricManager.BIOMETRIC_SUCCESS) {
+            builder.setAllowedAuthenticators(combined)
+        } else {
+            builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            builder.setNegativeButtonText("Batal")
+        }
+        prompt.authenticate(builder.build())
+    }
+
+    private fun showExportBundleSheet() {
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_export_bundle, expanded = true)
+        val etPin = view.findViewById<EditText>(R.id.etExportPin)
+        val btnGen = view.findViewById<MaterialButton>(R.id.btnGenerateExportBundle)
+        val resultBox = view.findViewById<View>(R.id.exportResultContainer)
+        val ivQr = view.findViewById<ImageView>(R.id.ivExportQr)
+        val tvPreview = view.findViewById<TextView>(R.id.tvExportBundlePreview)
+        val btnCopy = view.findViewById<MaterialButton>(R.id.btnCopyExportBundle)
+        val btnShare = view.findViewById<MaterialButton>(R.id.btnShareExportBundle)
+
+        var latestBundle = ""
+
+        btnGen.setOnClickListener {
+            val pin = etPin.text?.toString().orEmpty()
+            if (pin.trim().length < 4) {
+                showFloatingNotice("PIN minimal 4 karakter.", isError = true)
+                return@setOnClickListener
+            }
+            btnGen.isEnabled = false
+            btnGen.text = "Mengenkripsi..."
+            viewModel.exportBundleAsync(pin) { res ->
+                btnGen.isEnabled = true
+                btnGen.text = "Buat Paket & QR Code"
+                res.onSuccess { bundle ->
+                    latestBundle = bundle
+                    tvPreview.text = bundle
+                    resultBox.visibility = View.VISIBLE
+                    hideKeyboard(etPin)
+                    if (bundle.length <= 2900) {
+                        lifecycleScope.launch {
+                            val bmp = withContext(Dispatchers.Default) {
+                                runCatching {
+                                    BarcodeEncoder().encodeBitmap(bundle, BarcodeFormat.QR_CODE, 640, 640)
+                                }.getOrNull()
+                            }
+                            if (bmp != null) {
+                                ivQr.setImageBitmap(bmp)
+                                ivQr.visibility = View.VISIBLE
+                            } else {
+                                ivQr.visibility = View.GONE
+                            }
+                        }
+                    } else {
+                        ivQr.visibility = View.GONE
+                        showFloatingNotice("Paket terlalu panjang untuk QR. Gunakan Salin Teks atau Bagikan .lontar.")
+                    }
+                }.onFailure { err ->
+                    showFloatingNotice(err.message ?: "Gagal membuat paket.", isError = true)
+                }
+            }
+        }
+
+        btnCopy.setOnClickListener {
+            if (latestBundle.isNotEmpty()) {
+                copyToClipboard("Lontar Sync Bundle", latestBundle)
+                showFloatingNotice("String lontar1. disalin ke clipboard.")
+            }
+        }
+
+        btnShare.setOnClickListener {
+            if (latestBundle.isEmpty()) return@setOnClickListener
+            try {
+                val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+                val outFile = File(exportDir, "lontar-keys.lontar")
+                outFile.writeText(latestBundle, Charsets.UTF_8)
+                val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Lontar Encrypted Keys (.lontar)")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(Intent.createChooser(shareIntent, "Bagikan berkas .lontar"))
+            } catch (_: Exception) {
+                copyToClipboard("Lontar Sync Bundle", latestBundle)
+                showFloatingNotice("String lontar1. disalin ke clipboard.")
+            }
+        }
+
+        sheet.show()
+    }
+
+    private fun showPromptPrefsSheet() {
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_prompt_prefs, expanded = true)
+        val chipGroup = view.findViewById<ChipGroup>(R.id.chipGroupAgentMode)
+        val etSystemPrompt = view.findViewById<EditText>(R.id.etCustomSystemPrompt)
+        val etTemp = view.findViewById<EditText>(R.id.etCustomTemperature)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnSavePromptPrefs)
+
+        val cfg = viewModel.storedConfig.value
+        val curMode = cfg?.mode?.lowercase() ?: "build"
+        when (curMode) {
+            "plan" -> chipGroup.check(R.id.chipModePlan)
+            "study" -> chipGroup.check(R.id.chipModeStudy)
+            else -> chipGroup.check(R.id.chipModeBuild)
+        }
+        etSystemPrompt.setText(cfg?.systemPrompt.orEmpty())
+        etTemp.setText(cfg?.temperature?.toString().orEmpty())
+
+        btnSave.setOnClickListener {
+            val mode = when (chipGroup.checkedChipId) {
+                R.id.chipModePlan -> "plan"
+                R.id.chipModeStudy -> "study"
+                else -> "build"
+            }
+            val rawTemp = etTemp.text?.toString()?.trim().orEmpty()
+            val parsedTemp = if (rawTemp.isEmpty()) {
+                null
+            } else {
+                val n = rawTemp.toDoubleOrNull()
+                if (n == null || n !in 0.0..2.0) {
+                    showFloatingNotice("Temperature harus antara 0.0 sampai 2.0.", isError = true)
+                    return@setOnClickListener
+                }
+                n
+            }
+            viewModel.updatePromptPreferences(
+                mode = mode,
+                systemPrompt = etSystemPrompt.text?.toString().orEmpty(),
+                temperature = parsedTemp
+            )
+            hideKeyboard(etTemp)
+            sheet.dismiss()
+        }
+        sheet.show()
+    }
+
+    private fun shareSessionsBackupJson() {
+        val json = viewModel.exportSessionsBackupJson()
+        try {
+            val exportDir = File(cacheDir, "exports").apply { mkdirs() }
+            val outFile = File(exportDir, "lontar-sessions.json")
+            outFile.writeText(json, Charsets.UTF_8)
+            val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", outFile)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Cadangan Sesi Lontar (.json)")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(shareIntent, "Simpan atau bagikan cadangan sesi (.json)"))
+        } catch (_: Exception) {
+            copyToClipboard("Lontar Sessions JSON", json)
+            showFloatingNotice("JSON cadangan sesi disalin ke clipboard.")
+        }
+    }
+
+    private fun currentInstalledVersionName(): String {
+        return runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.0"
+    }
+
+    private fun checkAppUpdateFromGitHub() {
+        val currentVersion = currentInstalledVersionName()
+        showFloatingNotice("Memeriksa rilis terbaru di GitHub...")
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val client = OkHttpClient.Builder()
+                        .connectTimeout(12, TimeUnit.SECONDS)
+                        .readTimeout(15, TimeUnit.SECONDS)
+                        .build()
+                    val req = Request.Builder()
+                        .url("https://api.github.com/repos/CRootAgent/crootagent-mobile/releases/latest")
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", "Lontar-Android/$currentVersion")
+                        .build()
+                    client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("HTTP ${resp.code}")
+                        }
+                        val body = resp.body?.string().orEmpty()
+                        val obj = JsonParser.parseString(body).asJsonObject
+                        val tag = obj.get("tag_name")?.asString.orEmpty()
+                        val htmlUrl = obj.get("html_url")?.asString
+                            ?: "https://github.com/CRootAgent/crootagent-mobile/releases/latest"
+                        val notes = obj.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                        var apkUrl = htmlUrl
+                        val assets = obj.get("assets")?.takeIf { it.isJsonArray }?.asJsonArray
+                        assets?.forEach { aEl ->
+                            val aObj = aEl.asJsonObject
+                            val name = aObj.get("name")?.asString.orEmpty()
+                            val dl = aObj.get("browser_download_url")?.asString.orEmpty()
+                            if (name.endsWith(".apk") && !name.contains("unsigned") && dl.isNotEmpty()) {
+                                apkUrl = dl
+                            }
+                        }
+                        Triple(tag, apkUrl, notes)
+                    }
+                }
+            }
+            result.onSuccess { (latestTag, downloadUrl, notes) ->
+                if (latestTag.isBlank()) {
+                    showFloatingNotice("Informasi rilis belum tersedia.", isError = true)
+                    return@onSuccess
+                }
+                if (SessionBackupCodec.isNewerVersion(latestTag, currentVersion)) {
+                    val previewNotes = notes.lines().filter { it.isNotBlank() }.take(5).joinToString("\n")
+                    val msg = buildString {
+                        append("Versi terbaru $latestTag tersedia (terpasang v$currentVersion).")
+                        if (previewNotes.isNotBlank()) {
+                            append("\n\n")
+                            append(previewNotes.take(420))
+                        }
+                    }
+                    showConfirmSheet(
+                        iconRes = R.drawable.ic_lontar_mark,
+                        title = "Pembaruan Lontar $latestTag",
+                        message = msg,
+                        confirmLabel = "Unduh APK",
+                        destructive = false
+                    ) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                        }
+                    }
+                } else {
+                    showFloatingNotice("Lontar sudah versi terbaru (v$currentVersion).")
+                }
+            }.onFailure { err ->
+                showFloatingNotice("Gagal cek pembaruan: ${err.localizedMessage}", isError = true)
+            }
+        }
+    }
+
     private fun copyToClipboard(label: String, text: String) {
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -1907,5 +2533,6 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val PREFS_UI = "lontar_ui_prefs"
         private const val KEY_FILE_PERM_ACK = "file_perm_acknowledged"
+        private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
     }
 }

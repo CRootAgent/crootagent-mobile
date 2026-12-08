@@ -92,14 +92,32 @@
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSetupPickFile"
-                    style="@style/Widget.Material3.Button.TonalButton"
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
-                    android:text="Pilih Berkas .lontar dari HP"
-                    app:cornerRadius="16dp" />
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSetupPickFile"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginEnd="6dp"
+                        android:layout_weight="1"
+                        android:text="Pilih .lontar"
+                        app:cornerRadius="16dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSetupScanQr"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="0dp"
+                        android:layout_height="48dp"
+                        android:layout_marginStart="6dp"
+                        android:layout_weight="1"
+                        android:text="Pindai QR"
+                        app:cornerRadius="16dp" />
+                </LinearLayout>
 
                 <EditText
                     android:id="@+id/etSetupBundle"
@@ -326,6 +344,22 @@
                     app:cornerRadius="20dp" />
             </LinearLayout>
 
+            <!-- Offline Connectivity Banner -->
+            <TextView
+                android:id="@+id/offlineBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/danger_container"
+                android:gravity="center"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="6dp"
+                android:text="Perangkat offline. Riwayat chat tetap bisa dibaca, tetapi kirim prompt butuh internet."
+                android:textColor="@color/danger"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:layout_constraintTop_toBottomOf="@id/topBar" />
+
             <!-- Live Streaming Status Strip -->
             <LinearLayout
                 android:id="@+id/statusBanner"
@@ -337,7 +371,7 @@
                 android:paddingHorizontal="14dp"
                 android:paddingVertical="6dp"
                 android:visibility="gone"
-                app:layout_constraintTop_toBottomOf="@id/topBar">
+                app:layout_constraintTop_toBottomOf="@id/offlineBanner">
 
                 <TextView
                     android:id="@+id/tvLiveStatus"
@@ -449,6 +483,16 @@
                         android:textColorHint="@color/text_secondary"
                         android:textSize="14sp" />
 
+                    <ImageButton
+                        android:id="@+id/btnVoiceInput"
+                        android:layout_width="40dp"
+                        android:layout_height="42dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="Dikte suara"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_mic"
+                        app:tint="@color/text_secondary" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSend"
                         android:layout_width="42dp"
@@ -536,12 +580,27 @@
                 android:id="@+id/btnNewSession"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
-                android:layout_marginBottom="12dp"
+                android:layout_marginBottom="10dp"
                 android:text="+ Sesi Baru"
                 android:textColor="@color/on_primary_ink"
                 android:textSize="13sp"
                 android:textStyle="bold"
                 app:cornerRadius="22dp" />
+
+            <EditText
+                android:id="@+id/etSearchSessions"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/bg_search_bar"
+                android:hint="Cari sesi atau isi chat..."
+                android:imeOptions="actionSearch"
+                android:inputType="text"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:textColor="@color/text_primary"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="13sp" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/rvSessions"
@@ -583,6 +642,58 @@
             </LinearLayout>
         </LinearLayout>
     </androidx.drawerlayout.widget.DrawerLayout>
+
+    <!-- Biometric Lock Gate Overlay -->
+    <LinearLayout
+        android:id="@+id/biometricLockOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/bg_dark"
+        android:clickable="true"
+        android:elevation="12dp"
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="28dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginBottom="18dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_lontar_mark" />
+
+        <TextView
+            android:id="@+id/tvBiometricTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Lontar Terkunci"
+            android:textColor="@color/text_primary"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvBiometricSub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:layout_marginBottom="22dp"
+            android:gravity="center"
+            android:text="Autentikasi biometrik atau PIN perangkat untuk membuka sesi dan kredensial lokal."
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUnlockBiometric"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:paddingHorizontal="28dp"
+            android:text="Buka Kunci"
+            android:textColor="@color/on_primary_ink"
+            android:textStyle="bold"
+            app:cornerRadius="24dp" />
+    </LinearLayout>
 
     <!-- In-app Floating Status Notice Pill (replaces stock gray system Toast) -->
     <TextView

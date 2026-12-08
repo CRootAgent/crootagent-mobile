@@ -81,7 +81,9 @@ data class StoredLontarConfig(
     val lastSyncSource: String = "",
     val language: String = "id",
     val mode: String = "build",
-    val autoFailover: Boolean = true
+    val autoFailover: Boolean = true,
+    val systemPrompt: String = "",
+    val temperature: Double? = null
 ) {
     fun hasAnyConfiguredProvider(): Boolean {
         val hasBuiltin = providers.any { (id, entry) ->

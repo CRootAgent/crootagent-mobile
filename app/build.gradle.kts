@@ -11,8 +11,8 @@ android {
         applicationId = "com.crootagent.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 33
-        versionName = "3.3"
+        versionCode = 40
+        versionName = "4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +33,7 @@ android {
 
     applicationVariants.all {
         val buildTypeName = buildType.name
-        val ver = versionName ?: "3.3"
+        val ver = versionName ?: "4.0"
         outputs.all {
             val out = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
             out.outputFileName = if (buildTypeName == "release") {
@@ -91,6 +91,8 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 
     // Unit Tests
     testImplementation("junit:junit:4.13.2")

@@ -1,5 +1,15 @@
 # Changelog Lontar Mobile (Android)
 
+## v4.0
+
+### Fitur Baru (Wave 3: Ekosistem, Suara, Keamanan & Cadangan)
+- **QR Code Sync Dua Arah (`Pindai QR` & `Ekspor Paket & QR lontar1.`):** Kini bisa memindai QR `lontar1.` langsung lewat kamera dari layar Onboarding maupun dialog Impor, serta mengekspor kredensial Android kembali menjadi string, QR code, atau file `.lontar` terenkripsi untuk dipindahkan ke CLI/Web.
+- **Voice Input (Mic) & Read Aloud (TTS):** Tombol mikrofon di sebelah tombol kirim mengaktifkan dikte suara Android native (`RecognizerIntent`), dan tombol `Baca`/`Henti` pada setiap balasan AI membacakan respons dengan `TextToSpeech` (Markdown dibersihkan otomatis).
+- **Kunci Biometrik / PIN Perangkat:** Opsi di Pengaturan untuk melindungi akses aplikasi memakai sidik jari, wajah, atau PIN/pola kunci layar HP (`BiometricPrompt`).
+- **Mode Kerja, System Prompt Kustom & Temperature:** Panel baru di Pengaturan untuk memilih mode (`Build` / `Plan` / `Study`), menulis instruksi sistem tambahan, dan mengatur nilai `temperature` (`0.0` - `2.0`) lintas Gemini, Anthropic, dan OpenAI-compatible.
+- **Pencarian Sesi di Sidebar Drawer & Banner Offline:** Kolom pencarian cepat di sidebar memfilter daftar sesi berdasarkan judul maupun isi pesan, sementara banner offline otomatis muncul saat koneksi internet terputus.
+- **Backup & Restore Sesi JSON + Cek Pembaruan Rilis:** Cadangkan seluruh sesi ke berkas `.json` lewat Share Sheet, pulihkan kembali tanpa menimpa sesi yang ada, dan cek versi APK terbaru langsung dari GitHub Releases.
+
 ## v3.3
 
 ### Fitur Baru (Wave 2: Kualitas Baca & Integrasi Native Android)

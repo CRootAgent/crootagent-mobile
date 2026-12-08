@@ -35,7 +35,8 @@ class ChatAdapter(
     private val onCopyCodeBlock: (String, String) -> Unit = { _, _ -> },
     private val onEditMessage: (ChatMessage) -> Unit = {},
     private val onRegenerateMessage: (ChatMessage) -> Unit = {},
-    private val onDeleteMessage: (ChatMessage) -> Unit = {}
+    private val onDeleteMessage: (ChatMessage) -> Unit = {},
+    private val onSpeakMessage: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatMessage, ChatAdapter.ChatViewHolder>(DiffCallback) {
 
     fun resetAnimationState() {
@@ -45,6 +46,13 @@ class ChatAdapter(
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private var languageCode: String = "id"
     private val expandedThinkingIds = mutableSetOf<String>()
+    private var speakingMessageId: String? = null
+
+    fun setSpeakingMessageId(id: String?) {
+        if (speakingMessageId == id) return
+        speakingMessageId = id
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount, PAYLOAD_STREAM)
+    }
 
     private var cachedIsNight: Boolean = true
     private var cachedMaxWidthPx: Int = 0
@@ -467,6 +475,7 @@ class ChatAdapter(
             binding.btnCopyMessage.setOnClickListener { onCopyMessage(message) }
             if (message.isStreaming || message.model == "lontar-locked") {
                 binding.btnPrimaryMessageAction.visibility = View.GONE
+                binding.btnSpeakMessage.visibility = View.GONE
                 binding.btnDeleteMessage.visibility = View.GONE
             } else {
                 binding.btnPrimaryMessageAction.visibility = View.VISIBLE
@@ -477,6 +486,15 @@ class ChatAdapter(
                 }
                 binding.btnPrimaryMessageAction.setOnClickListener {
                     if (isUser) onEditMessage(message) else onRegenerateMessage(message)
+                }
+                if (!isUser && message.content.isNotBlank()) {
+                    val isSpeaking = speakingMessageId == message.id
+                    binding.btnSpeakMessage.visibility = View.VISIBLE
+                    binding.btnSpeakMessage.text = if (isSpeaking) "Henti" else "Baca"
+                    binding.btnSpeakMessage.setTextColor(if (isSpeaking) cachedPrimary else cachedTextSecondary)
+                    binding.btnSpeakMessage.setOnClickListener { onSpeakMessage(message) }
+                } else {
+                    binding.btnSpeakMessage.visibility = View.GONE
                 }
                 binding.btnDeleteMessage.visibility = View.VISIBLE
                 binding.btnDeleteMessage.setOnClickListener { onDeleteMessage(message) }

@@ -378,4 +378,34 @@ object SyncBundleCodec {
             hiddenModels = updatedHidden
         )
     }
+
+    fun toSyncPayload(config: StoredLontarConfig, source: String = "android"): SyncPayloadV1 {
+        val cleanProviders = config.providers.filter { (id, entry) ->
+            if (id == "ollama") {
+                config.defaultProvider == "ollama" || !entry.baseUrl.isNullOrBlank()
+            } else {
+                !entry.apiKey.isNullOrBlank()
+            }
+        }
+        val cleanHidden = config.hiddenModels.mapNotNull { raw ->
+            val parts = raw.split("::")
+            if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+                RecentModelEntry(canonicalProviderName(parts[0]), parts[1].trim())
+            } else {
+                null
+            }
+        }
+        return SyncPayloadV1(
+            v = 1,
+            exportedAt = java.time.Instant.now().toString(),
+            source = source,
+            defaultProvider = canonicalProviderName(config.defaultProvider).ifBlank { "groq" },
+            providers = cleanProviders,
+            customProviders = config.customProviders,
+            exaApiKey = config.exaApiKey,
+            recentModels = config.recentModels.take(8),
+            syncedModels = config.syncedModels,
+            hiddenModels = cleanHidden
+        )
+    }
 }
