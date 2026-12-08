@@ -2349,7 +2349,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentInstalledVersionName(): String {
         return runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.1"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.2"
     }
 
     private fun checkAppUpdateFromGitHub() {
@@ -2358,44 +2358,101 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val client = OkHttpClient.Builder()
+                    val ua = "Lontar-Android/$currentVersion"
+                    val noRedirectClient = OkHttpClient.Builder()
+                        .connectTimeout(12, TimeUnit.SECONDS)
+                        .readTimeout(15, TimeUnit.SECONDS)
+                        .followRedirects(false)
+                        .followSslRedirects(false)
+                        .build()
+                    val stdClient = OkHttpClient.Builder()
                         .connectTimeout(12, TimeUnit.SECONDS)
                         .readTimeout(15, TimeUnit.SECONDS)
                         .build()
-                    val req = Request.Builder()
-                        .url("https://api.github.com/repos/CRootAgent/crootagent-mobile/releases/latest")
-                        .header("Accept", "application/vnd.github+json")
-                        .header("User-Agent", "Lontar-Android/$currentVersion")
+
+                    // 1. Check public GitHub release redirect first (zero API rate-limit, immune to HTTP 403).
+                    var tag = ""
+                    val headReq = Request.Builder()
+                        .url("https://github.com/CRootAgent/crootagent-mobile/releases/latest")
+                        .head()
+                        .header("User-Agent", ua)
                         .build()
-                    client.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) {
-                            throw IllegalStateException("HTTP ${resp.code}")
+                    runCatching {
+                        noRedirectClient.newCall(headReq).execute().use { resp ->
+                            val loc = resp.header("Location")
+                            tag = SessionBackupCodec.extractTagFromReleaseUrl(loc).orEmpty()
                         }
-                        val body = resp.body?.string().orEmpty()
-                        val obj = JsonParser.parseString(body).asJsonObject
-                        val tag = obj.get("tag_name")?.asString.orEmpty()
-                        val htmlUrl = obj.get("html_url")?.asString
-                            ?: "https://github.com/CRootAgent/crootagent-mobile/releases/latest"
-                        val notes = obj.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
-                        var apkUrl = htmlUrl
-                        val assets = obj.get("assets")?.takeIf { it.isJsonArray }?.asJsonArray
-                        assets?.forEach { aEl ->
-                            val aObj = aEl.asJsonObject
-                            val name = aObj.get("name")?.asString.orEmpty()
-                            val dl = aObj.get("browser_download_url")?.asString.orEmpty()
-                            if (name.endsWith(".apk") && !name.contains("unsigned") && dl.isNotEmpty()) {
-                                apkUrl = dl
+                    }
+
+                    // Fallback: follow web redirect if Location was stripped by a proxy.
+                    if (tag.isBlank()) {
+                        runCatching {
+                            stdClient.newCall(headReq).execute().use { resp ->
+                                tag = SessionBackupCodec.extractTagFromReleaseUrl(resp.request.url.toString()).orEmpty()
                             }
                         }
-                        Triple(tag, apkUrl, notes)
                     }
+
+                    var apkUrl = if (tag.isNotBlank()) {
+                        "https://github.com/CRootAgent/crootagent-mobile/releases/download/$tag/lontar-$tag.apk"
+                    } else {
+                        "https://github.com/CRootAgent/crootagent-mobile/releases/latest"
+                    }
+                    var notes = ""
+
+                    // 2. Best-effort GitHub API fetch ONLY when a newer version exists (or as last resort).
+                    val shouldQueryApi = tag.isBlank() || SessionBackupCodec.isNewerVersion(tag, currentVersion)
+                    if (shouldQueryApi) {
+                        val apiUrl = if (tag.isNotBlank()) {
+                            "https://api.github.com/repos/CRootAgent/crootagent-mobile/releases/tags/$tag"
+                        } else {
+                            "https://api.github.com/repos/CRootAgent/crootagent-mobile/releases/latest"
+                        }
+                        val apiReq = Request.Builder()
+                            .url(apiUrl)
+                            .header("Accept", "application/vnd.github+json")
+                            .header("User-Agent", ua)
+                            .build()
+                        val apiOutcome = runCatching {
+                            stdClient.newCall(apiReq).execute().use { resp ->
+                                if (!resp.isSuccessful) {
+                                    throw IllegalStateException("HTTP ${resp.code}")
+                                }
+                                val body = resp.body?.string().orEmpty()
+                                val obj = JsonParser.parseString(body).asJsonObject
+                                val apiTag = obj.get("tag_name")?.asString.orEmpty()
+                                val htmlUrl = obj.get("html_url")?.asString.orEmpty()
+                                val apiNotes = obj.get("body")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                                var matchedApk = ""
+                                val assets = obj.get("assets")?.takeIf { it.isJsonArray }?.asJsonArray
+                                assets?.forEach { aEl ->
+                                    val aObj = aEl.asJsonObject
+                                    val name = aObj.get("name")?.asString.orEmpty()
+                                    val dl = aObj.get("browser_download_url")?.asString.orEmpty()
+                                    if (name.endsWith(".apk") && !name.contains("unsigned") && dl.isNotEmpty()) {
+                                        matchedApk = dl
+                                    }
+                                }
+                                Triple(apiTag, matchedApk.ifBlank { htmlUrl }, apiNotes)
+                            }
+                        }
+                        apiOutcome.onSuccess { (apiTag, apiApk, apiNotes) ->
+                            if (tag.isBlank() && apiTag.isNotBlank()) tag = apiTag
+                            if (apiApk.isNotBlank()) apkUrl = apiApk
+                            if (apiNotes.isNotBlank()) notes = apiNotes
+                        }.onFailure { err ->
+                            // If redirect already gave us the exact tag, ignore API 403/rate-limit gracefully!
+                            if (tag.isBlank()) throw err
+                        }
+                    }
+
+                    if (tag.isBlank()) {
+                        throw IllegalStateException("Tidak dapat terhubung ke GitHub Releases.")
+                    }
+                    Triple(tag, apkUrl, notes)
                 }
             }
             result.onSuccess { (latestTag, downloadUrl, notes) ->
-                if (latestTag.isBlank()) {
-                    showFloatingNotice("Informasi rilis belum tersedia.", isError = true)
-                    return@onSuccess
-                }
                 if (SessionBackupCodec.isNewerVersion(latestTag, currentVersion)) {
                     val previewNotes = notes.lines().filter { it.isNotBlank() }.take(5).joinToString("\n")
                     val msg = buildString {
@@ -2412,6 +2469,7 @@ class MainActivity : AppCompatActivity() {
                         confirmLabel = "Unduh APK",
                         destructive = false
                     ) {
+                        launchingExternalIntent = true
                         runCatching {
                             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
                         }

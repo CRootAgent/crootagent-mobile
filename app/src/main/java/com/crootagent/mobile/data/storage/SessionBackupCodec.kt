@@ -115,4 +115,14 @@ object SessionBackupCodec {
         }
         return false
     }
+
+    fun extractTagFromReleaseUrl(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        val marker = "/releases/tag/"
+        val idx = url.indexOf(marker)
+        if (idx < 0) return null
+        val tail = url.substring(idx + marker.length)
+        val clean = tail.substringBefore('?').substringBefore('#').substringBefore('/').trim()
+        return clean.takeIf { it.isNotEmpty() }
+    }
 }

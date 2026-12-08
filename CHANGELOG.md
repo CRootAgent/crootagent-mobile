@@ -1,5 +1,10 @@
 # Changelog Lontar Mobile (Android)
 
+## v4.2
+
+### Perbaikan
+- **Perbaikan `Cek Pembaruan Rilis` Bebas Error `403`:** Pemeriksaan versi terbaru kini memakai redirect publik `github.com/CRootAgent/crootagent-mobile/releases/latest` (tanpa terkena batas 60 request/jam GitHub REST API pada jaringan Wi-Fi/seluler bersama), lalu hanya mengambil catatan rilis secara opsional saat ada versi baru.
+
 ## v4.1
 
 ### Perbaikan & Penyederhanaan Fokus Mobile

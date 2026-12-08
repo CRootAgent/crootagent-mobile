@@ -98,10 +98,26 @@ class SessionBackupCodecTest {
 
     @Test
     fun isNewerVersionHandlesSemverAndVPrefix() {
-        assertTrue(SessionBackupCodec.isNewerVersion("v4.1", "4.0"))
-        assertTrue(SessionBackupCodec.isNewerVersion("4.0.1", "4.0"))
-        assertFalse(SessionBackupCodec.isNewerVersion("v4.0", "4.0"))
-        assertFalse(SessionBackupCodec.isNewerVersion("v3.3", "4.0"))
+        assertTrue(SessionBackupCodec.isNewerVersion("v4.3", "4.2"))
+        assertTrue(SessionBackupCodec.isNewerVersion("4.2.1", "4.2"))
+        assertFalse(SessionBackupCodec.isNewerVersion("v4.2", "4.2"))
+        assertFalse(SessionBackupCodec.isNewerVersion("v4.1", "4.2"))
+    }
+
+    @Test
+    fun extractTagFromReleaseUrlParsesGitHubRedirectLocations() {
+        assertEquals(
+            "v4.2",
+            SessionBackupCodec.extractTagFromReleaseUrl("https://github.com/CRootAgent/crootagent-mobile/releases/tag/v4.2")
+        )
+        assertEquals(
+            "v4.2",
+            SessionBackupCodec.extractTagFromReleaseUrl("/CRootAgent/crootagent-mobile/releases/tag/v4.2?ref=app")
+        )
+        assertEquals(
+            null,
+            SessionBackupCodec.extractTagFromReleaseUrl("https://github.com/CRootAgent/crootagent-mobile/releases")
+        )
     }
 
     @Test

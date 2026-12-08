@@ -11,8 +11,8 @@ android {
         applicationId = "com.crootagent.mobile"
         minSdk = 26
         targetSdk = 34
-        versionCode = 41
-        versionName = "4.1"
+        versionCode = 42
+        versionName = "4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -33,7 +33,7 @@ android {
 
     applicationVariants.all {
         val buildTypeName = buildType.name
-        val ver = versionName ?: "4.1"
+        val ver = versionName ?: "4.2"
         outputs.all {
             val out = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
             out.outputFileName = if (buildTypeName == "release") {

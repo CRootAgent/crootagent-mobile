@@ -345,7 +345,7 @@
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:text="Cek Pembaruan Rilis (v4.1)"
+                android:text="Cek Pembaruan Rilis (v4.2)"
                 android:textColor="@color/primary"
                 android:textSize="14sp"
                 android:textStyle="bold" />
