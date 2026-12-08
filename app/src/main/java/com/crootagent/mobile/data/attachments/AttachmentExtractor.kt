@@ -11,6 +11,8 @@ object AttachmentExtractor {
     const val MAX_TEXT_BYTES = 2 * 1024 * 1024
     const val MAX_DOCX_BYTES = 12 * 1024 * 1024
     const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+    const val MAX_AUDIO_BYTES = 12 * 1024 * 1024
+    const val MAX_VIDEO_BYTES = 14 * 1024 * 1024
     const val MAX_PDF_BYTES = 15 * 1024 * 1024
     private const val MAX_ZIP_ENTRY_BYTES = 16 * 1024 * 1024
 
@@ -28,6 +30,40 @@ object AttachmentExtractor {
         "gif" to "image/gif"
     )
 
+    val AUDIO_MIME_BY_EXT = mapOf(
+        "mp3" to "audio/mpeg",
+        "wav" to "audio/wav",
+        "m4a" to "audio/mp4",
+        "aac" to "audio/aac",
+        "ogg" to "audio/ogg",
+        "opus" to "audio/opus",
+        "flac" to "audio/flac"
+    )
+
+    val VIDEO_MIME_BY_EXT = mapOf(
+        "mp4" to "video/mp4",
+        "m4v" to "video/mp4",
+        "mov" to "video/quicktime",
+        "webm" to "video/webm",
+        "mkv" to "video/x-matroska",
+        "avi" to "video/x-msvideo",
+        "3gp" to "video/3gpp"
+    )
+
+    fun formatByteSize(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        if (bytes < 1024L * 1024L) return "${(bytes / 1024L)} KB"
+        return String.format(java.util.Locale.US, "%.1f MB", bytes.toDouble() / (1024.0 * 1024.0))
+    }
+
+    fun formatDurationMs(durationMs: Long): String {
+        if (durationMs <= 0L) return ""
+        val totalSec = durationMs / 1000L
+        val mins = totalSec / 60L
+        val secs = totalSec % 60L
+        return String.format(java.util.Locale.US, "%d:%02d", mins, secs)
+    }
+
     fun estimateTokensFromChars(chars: Int): Int {
         if (chars <= 0) return 0
         return (chars + 3) / 4
@@ -36,7 +72,12 @@ object AttachmentExtractor {
     fun computeTotalChars(attachments: List<ChatAttachment>, promptText: String): Int {
         var total = promptText.length
         for (att in attachments) {
-            total += if (att.kind == "image") 1024 else (att.textContent?.length ?: 0)
+            total += when (att.kind) {
+                "image" -> 1024
+                "audio" -> 2048
+                "video" -> 4096
+                else -> att.textContent?.length ?: 0
+            }
         }
         return total
     }

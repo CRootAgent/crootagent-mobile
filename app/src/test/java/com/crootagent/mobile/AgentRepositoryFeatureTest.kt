@@ -199,5 +199,66 @@ class AgentRepositoryFeatureTest {
         vm.createNewSession()
         assertEquals(2, vm.sessions.value?.size)
         assertEquals(2, sessionStore.snap.sessions.size)
+
+        // System language normalization maps legacy Android "in" to "id" and syncSystemLanguage persists
+        assertEquals("id", LontarI18n.normalizeCode("in"))
+        vm.syncSystemLanguage("in")
+        assertEquals("id", vm.language.value)
+        assertEquals("id", configStore.cfg?.language)
+
+        // Endpoint update and custom endpoint persistence
+        vm.updateProviderEndpoint("groq", "https://custom-groq.example.com/v1/chat/completions", null, "llama-3.3-70b-specdec")
+        assertEquals("https://custom-groq.example.com/v1", configStore.cfg?.activeEndpointUrl())
+        assertEquals("llama-3.3-70b-specdec", configStore.cfg?.activeModelId())
+
+        // Video & Audio attachment token accounting
+        val mediaAtts = listOf(
+            ChatAttachment(kind = "audio", name = "voice.mp3", sizeBytes = 2048, audioFormat = "mp3", mimeType = "audio/mpeg", base64Data = "SUQz"),
+            ChatAttachment(kind = "video", name = "clip.mp4", sizeBytes = 4096, mimeType = "video/mp4", base64Data = "AAAA")
+        )
+        assertTrue(AttachmentExtractor.computeTotalChars(mediaAtts, "cek") >= 6144)
+    }
+
+    @Test
+    fun parsesGeminiUsageAndAttachesAudioVideoInlineData() = runTest(testDispatcher) {
+        var capturedBody = ""
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedBody = buf.readUtf8()
+                val json = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Video dan audio terbaca.\"}]}}],\"usageMetadata\":{\"promptTokenCount\":320,\"candidatesTokenCount\":45,\"totalTokenCount\":365}}"
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "gemini",
+            providers = mapOf("gemini" to SyncProviderEntry("AIza-gem", "gemini-3.5-flash-lite", null))
+        )
+        val msg = repo.executeWithStreaming(
+            prompt = "Jelaskan isi audio dan video",
+            history = emptyList(),
+            attachments = listOf(
+                ChatAttachment(kind = "audio", name = "suara.mp3", mimeType = "audio/mpeg", audioFormat = "mp3", base64Data = "SUQzAw=="),
+                ChatAttachment(kind = "video", name = "demo.mp4", mimeType = "video/mp4", base64Data = "AAAAFA==")
+            ),
+            config = cfg
+        )
+        assertEquals("Video dan audio terbaca.", msg.content)
+        assertEquals(320, msg.promptTokens)
+        assertEquals(45, msg.completionTokens)
+        assertEquals(365, msg.totalTokens)
+        assertFalse(msg.isTokenEstimated)
+        assertTrue(capturedBody.contains("audio/mpeg"))
+        assertTrue(capturedBody.contains("video/mp4"))
     }
 }

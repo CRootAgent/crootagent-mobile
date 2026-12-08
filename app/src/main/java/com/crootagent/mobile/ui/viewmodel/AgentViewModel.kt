@@ -12,6 +12,7 @@ import com.crootagent.mobile.data.model.ChatAttachment
 import com.crootagent.mobile.data.model.ChatMessage
 import com.crootagent.mobile.data.model.ChatSession
 import com.crootagent.mobile.data.model.StoredLontarConfig
+import com.crootagent.mobile.data.model.TokenUsageSummary
 import com.crootagent.mobile.data.repository.AgentRepository
 import com.crootagent.mobile.data.storage.ConfigStorage
 import com.crootagent.mobile.data.storage.SessionStateSnapshot
@@ -62,11 +63,23 @@ class AgentViewModel(
     private val _provider = MutableLiveData("")
     val provider: LiveData<String> = _provider
 
+    private val _activeEndpoint = MutableLiveData("")
+    val activeEndpoint: LiveData<String> = _activeEndpoint
+
+    private val _sessionTokenTotals = MutableLiveData(TokenUsageSummary())
+    val sessionTokenTotals: LiveData<TokenUsageSummary> = _sessionTokenTotals
+
+    private val _noticeEvent = MutableLiveData<Pair<String, Boolean>?>()
+    val noticeEvent: LiveData<Pair<String, Boolean>?> = _noticeEvent
+
     private val _mode = MutableLiveData("build")
     val mode: LiveData<String> = _mode
 
-    private val _language = MutableLiveData("id")
+    private val _language = MutableLiveData(LontarI18n.resolveSystemLanguage(null))
     val language: LiveData<String> = _language
+
+    @Volatile
+    private var lastSystemLanguage: String = LontarI18n.resolveSystemLanguage(null)
 
     private var activeGenerationJob: Job? = null
     private var timerJob: Job? = null
@@ -96,10 +109,12 @@ class AgentViewModel(
 
     private fun applySessionSnapshot(snap: SessionStateSnapshot?, config: StoredLontarConfig?) {
         if (snap != null && snap.sessions.isNotEmpty()) {
-            val active = snap.sessions.find { it.id == snap.activeSessionId } ?: snap.sessions.first()
-            _sessions.value = snap.sessions
+            val ordered = sortSessionsWithPins(snap.sessions)
+            val active = ordered.find { it.id == snap.activeSessionId } ?: ordered.first()
+            _sessions.value = ordered
             _activeSessionId.value = active.id
             _messages.value = active.messages
+            updateTokenSummary(active.messages)
         } else {
             val initial = ChatSession(
                 title = "Sesi 1",
@@ -108,16 +123,38 @@ class AgentViewModel(
             )
             _sessions.value = listOf(initial)
             _activeSessionId.value = initial.id
+            _messages.value = emptyList()
+            updateTokenSummary(emptyList())
         }
+    }
+
+    private fun updateTokenSummary(messages: List<ChatMessage>) {
+        var promptSum = 0
+        var completionSum = 0
+        var totalSum = 0
+        messages.forEach { m ->
+            if (m.totalTokens > 0 || m.promptTokens > 0 || m.completionTokens > 0) {
+                promptSum += m.promptTokens
+                completionSum += m.completionTokens
+                totalSum += if (m.totalTokens > 0) m.totalTokens else (m.promptTokens + m.completionTokens)
+            }
+        }
+        _sessionTokenTotals.value = TokenUsageSummary(promptSum, completionSum, totalSum)
+    }
+
+    fun consumeNoticeEvent() {
+        _noticeEvent.value = null
     }
 
     private fun updateSessionMessages(
         targetSessionId: String,
         nextMessages: List<ChatMessage>,
         firstPromptTitle: String? = null,
+        usedProviderOverride: String? = null,
         persistToDisk: Boolean = true
     ) {
-        val cfgProv = _storedConfig.value?.defaultProvider.orEmpty()
+        val cfgProv = usedProviderOverride?.takeIf { it.isNotBlank() }
+            ?: _storedConfig.value?.defaultProvider.orEmpty()
         val updated = _sessions.value.orEmpty().map { sess ->
             if (sess.id != targetSessionId) {
                 sess
@@ -136,6 +173,7 @@ class AgentViewModel(
         _sessions.value = updated
         if (_activeSessionId.value.orEmpty() == targetSessionId) {
             _messages.value = nextMessages
+            updateTokenSummary(nextMessages)
         }
         if (persistToDisk) {
             sessionStorage?.saveSessions(
@@ -153,16 +191,20 @@ class AgentViewModel(
     }
 
     private fun applyLoadedConfig(config: StoredLontarConfig?) {
-        val ready = config != null && config.hasAnyConfiguredProvider()
-        _storedConfig.value = config
+        val effectiveConfig = config?.let {
+            if (it.language != lastSystemLanguage) it.copy(language = lastSystemLanguage) else it
+        }
+        val ready = effectiveConfig != null && effectiveConfig.hasAnyConfiguredProvider()
+        _storedConfig.value = effectiveConfig
         _isConfigured.value = ready
-        _mode.value = config?.mode?.ifBlank { "build" } ?: "build"
-        _language.value = LontarI18n.normalizeCode(config?.language)
+        _mode.value = effectiveConfig?.mode?.ifBlank { "build" } ?: "build"
+        _language.value = lastSystemLanguage
 
         val curMsgs = _messages.value.orEmpty()
-        if (ready && config != null) {
-            _provider.value = config.defaultProvider
-            _activeModel.value = config.activeModelId()
+        if (ready && effectiveConfig != null) {
+            _provider.value = effectiveConfig.defaultProvider
+            _activeModel.value = effectiveConfig.activeModelId()
+            _activeEndpoint.value = effectiveConfig.activeEndpointUrl()
             // Remove legacy locked/auto-notice placeholders so new sessions keep clean empty state (#6)
             val cleaned = curMsgs.filterNot {
                 it.model == "lontar-locked" || it.model == "sync-ok" ||
@@ -174,6 +216,19 @@ class AgentViewModel(
         } else {
             _provider.value = ""
             _activeModel.value = "Belum Impor"
+            _activeEndpoint.value = ""
+        }
+    }
+
+    fun syncSystemLanguage(langCode: String) {
+        val norm = LontarI18n.normalizeCode(langCode)
+        lastSystemLanguage = norm
+        _language.value = norm
+        val current = _storedConfig.value ?: return
+        if (current.language != norm) {
+            val updated = current.copy(language = norm)
+            storage.save(updated)
+            _storedConfig.value = updated
         }
     }
 
@@ -181,6 +236,7 @@ class AgentViewModel(
         return try {
             val payload = SyncBundleCodec.decrypt(bundleText, pin)
             val merged = SyncBundleCodec.toStoredConfig(_storedConfig.value, payload, replaceAll)
+                .copy(language = lastSystemLanguage)
             if (!merged.hasAnyConfiguredProvider()) {
                 throw IllegalArgumentException("Paket impor tidak memiliki API key maupun endpoint aktif.")
             }
@@ -195,6 +251,27 @@ class AgentViewModel(
     fun selectProviderModel(providerId: String, modelId: String) {
         val current = _storedConfig.value ?: return
         val updated = SyncBundleCodec.selectProviderModel(current, providerId, modelId)
+        storage.save(updated)
+        applyLoadedConfig(updated)
+    }
+
+    fun updateProviderEndpoint(providerId: String, baseUrl: String?, apiKey: String? = null, model: String? = null) {
+        val base = _storedConfig.value ?: StoredLontarConfig(language = lastSystemLanguage)
+        val updated = SyncBundleCodec.updateProviderEndpoint(base, providerId, baseUrl, apiKey, model)
+        storage.save(updated)
+        applyLoadedConfig(updated)
+    }
+
+    fun upsertCustomProvider(providerId: String, baseUrl: String, apiKey: String?, model: String) {
+        val base = _storedConfig.value ?: StoredLontarConfig(language = lastSystemLanguage)
+        val updated = SyncBundleCodec.upsertCustomProvider(base, providerId, baseUrl, apiKey, model)
+        storage.save(updated)
+        applyLoadedConfig(updated)
+    }
+
+    fun removeCustomProvider(providerId: String) {
+        val base = _storedConfig.value ?: return
+        val updated = SyncBundleCodec.removeCustomProvider(base, providerId)
         storage.save(updated)
         applyLoadedConfig(updated)
     }
@@ -262,6 +339,7 @@ class AgentViewModel(
         _activeSessionId.value = fresh.id
         _messages.value = emptyList()
         _attachments.value = emptyList()
+        updateTokenSummary(emptyList())
         applyLoadedConfig(null)
     }
 
@@ -396,7 +474,27 @@ class AgentViewModel(
                 )
 
                 val finalMsg = response.copy(id = streamPlaceholderId, isStreaming = false)
-                updateSessionMessages(turnSessionId, turnPrefix + finalMsg)
+                if (
+                    finalMsg.failedOverFrom != null &&
+                    !finalMsg.usedProviderId.isNullOrBlank() &&
+                    !finalMsg.usedModelId.isNullOrBlank()
+                ) {
+                    val latestCfg = _storedConfig.value ?: config
+                    val switched = SyncBundleCodec.selectProviderModel(
+                        latestCfg,
+                        finalMsg.usedProviderId,
+                        finalMsg.usedModelId
+                    )
+                    storage.save(switched)
+                    applyLoadedConfig(switched)
+                    _noticeEvent.value =
+                        "Dialihkan otomatis ke ${finalMsg.usedModelId} (${finalMsg.usedProviderId})" to false
+                }
+                updateSessionMessages(
+                    turnSessionId,
+                    turnPrefix + finalMsg,
+                    usedProviderOverride = finalMsg.usedProviderId
+                )
             } catch (_: CancellationException) {
                 val lastContent = lastPartialContentRef.get()
                 val lastThink = lastPartialThinkingRef.get()
@@ -418,17 +516,47 @@ class AgentViewModel(
     }
 
     fun compactCurrentSession() {
-        val config = _storedConfig.value ?: return
+        if (_isLoading.value == true) return
+        val config = _storedConfig.value
+        if (config == null || !config.hasAnyConfiguredProvider()) {
+            _noticeEvent.value = "Impor paket lontar1. terlebih dahulu." to true
+            return
+        }
         val currentList = _messages.value.orEmpty()
-        if (currentList.count { !it.isUiNotice } <= 4) return
+        val lang = _language.value ?: config.language
+        val compactable = currentList.count { !it.isUiNotice && it.content.isNotBlank() }
+        if (compactable < 2) {
+            _noticeEvent.value = LontarI18n.tr(lang, "compact_need_more") to false
+            return
+        }
 
         _isLoading.value = true
         _statusText.value = "Meringkas sesi percakapan..."
         activeGenerationJob?.cancel()
         activeGenerationJob = viewModelScope.launch {
             try {
-                val compacted = repository.compactMessages(currentList, config)
-                setAndPersistMessages(compacted)
+                val res = repository.compactMessagesDetailed(currentList, config)
+                if (res.compactedCount > 0) {
+                    if (
+                        res.failedOverFrom != null &&
+                        !res.usedProviderId.isNullOrBlank() &&
+                        !res.usedModelId.isNullOrBlank()
+                    ) {
+                        val latestCfg = _storedConfig.value ?: config
+                        val switched = SyncBundleCodec.selectProviderModel(
+                            latestCfg,
+                            res.usedProviderId,
+                            res.usedModelId
+                        )
+                        storage.save(switched)
+                        applyLoadedConfig(switched)
+                    }
+                    setAndPersistMessages(res.messages)
+                    _noticeEvent.value =
+                        "${res.compactedCount} pesan diringkas (${if (res.usedAi) "AI" else "lokal"})." to false
+                } else {
+                    _noticeEvent.value = LontarI18n.tr(lang, "compact_need_more") to false
+                }
             } finally {
                 _statusText.value = ""
                 _isLoading.value = false
@@ -442,18 +570,43 @@ class AgentViewModel(
             title = "Sesi ${all.size + 1}",
             providerId = _storedConfig.value?.defaultProvider.orEmpty()
         )
-        val updated = listOf(newSession) + all
+        val updated = sortSessionsWithPins(listOf(newSession) + all)
         _sessions.value = updated
         _activeSessionId.value = newSession.id
         _messages.value = emptyList()
+        updateTokenSummary(emptyList())
         applyLoadedConfig(_storedConfig.value)
         sessionStorage?.saveSessions(SessionStateSnapshot(newSession.id, updated))
+    }
+
+    fun togglePinSession(sessionId: String) {
+        var nowPinned = false
+        val updated = _sessions.value.orEmpty().map { sess ->
+            if (sess.id == sessionId) {
+                nowPinned = !sess.isPinned
+                sess.copy(isPinned = nowPinned, updatedAt = System.currentTimeMillis())
+            } else {
+                sess
+            }
+        }
+        val sorted = sortSessionsWithPins(updated)
+        _sessions.value = sorted
+        val lang = _language.value ?: "id"
+        _noticeEvent.value =
+            LontarI18n.tr(lang, if (nowPinned) "session_pinned" else "session_unpinned") to false
+        sessionStorage?.saveSessions(
+            SessionStateSnapshot(
+                activeSessionId = _activeSessionId.value.orEmpty(),
+                sessions = sorted
+            )
+        )
     }
 
     fun switchSession(sessionId: String) {
         val target = _sessions.value.orEmpty().find { it.id == sessionId } ?: return
         _activeSessionId.value = target.id
         _messages.value = target.messages
+        updateTokenSummary(target.messages)
         sessionStorage?.saveSessions(SessionStateSnapshot(target.id, _sessions.value.orEmpty()))
     }
 
@@ -485,7 +638,13 @@ class AgentViewModel(
         _sessions.value = remaining
         _activeSessionId.value = nextActive.id
         _messages.value = nextActive.messages
+        updateTokenSummary(nextActive.messages)
         sessionStorage?.saveSessions(SessionStateSnapshot(nextActive.id, remaining))
+    }
+
+    private fun sortSessionsWithPins(list: List<ChatSession>): List<ChatSession> {
+        val (pinned, unpinned) = list.partition { it.isPinned }
+        return pinned + unpinned
     }
 
     fun exportCurrentSessionMarkdown(): String {

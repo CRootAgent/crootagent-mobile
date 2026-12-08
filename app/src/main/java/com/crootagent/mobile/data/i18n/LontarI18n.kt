@@ -92,7 +92,7 @@ object LontarI18n {
         val prefix = norm.substringBefore('-')
         if (byCode.containsKey(prefix)) return prefix
         return when (norm) {
-            "ind", "indonesia", "indonesian", "bahasa" -> "id"
+            "in", "ind", "indonesia", "indonesian", "bahasa" -> "id"
             "eng", "english" -> "en"
             "cn", "chinese", "mandarin" -> "zh"
             "spa", "spanish", "espanol", "español" -> "es"
@@ -105,6 +105,43 @@ object LontarI18n {
             "deu", "ger", "german", "deutsch" -> "de"
             "kr", "kor", "korean" -> "ko"
             else -> "id"
+        }
+    }
+
+    fun resolveSystemLanguage(config: android.content.res.Configuration? = null): String {
+        val locale = if (config != null) {
+            config.locales.takeIf { !it.isEmpty }?.get(0) ?: java.util.Locale.getDefault()
+        } else {
+            java.util.Locale.getDefault()
+        }
+        val tag = locale.language.orEmpty().trim().lowercase()
+        if (tag.isEmpty()) return "id"
+        val prefix = tag.substringBefore('-').substringBefore('_')
+        if (prefix == "in" || prefix == "id") return "id"
+        if (byCode.containsKey(prefix)) return prefix
+        return normalizeCodeOrFallback(locale.toLanguageTag(), fallback = "en")
+    }
+
+    private fun normalizeCodeOrFallback(raw: String?, fallback: String): String {
+        val norm = raw.orEmpty().trim().lowercase().replace('_', '-')
+        if (norm.isEmpty()) return fallback
+        val prefix = norm.substringBefore('-')
+        if (prefix == "in" || prefix == "id") return "id"
+        if (byCode.containsKey(prefix)) return prefix
+        return when (norm) {
+            "ind", "indonesia", "indonesian", "bahasa" -> "id"
+            "eng", "english" -> "en"
+            "cn", "chinese", "mandarin" -> "zh"
+            "spa", "spanish", "espanol", "español" -> "es"
+            "hin", "hindi" -> "hi"
+            "ara", "arabic" -> "ar"
+            "por", "portuguese" -> "pt"
+            "rus", "russian" -> "ru"
+            "jp", "jpn", "japanese" -> "ja"
+            "fra", "fre", "french" -> "fr"
+            "deu", "ger", "german", "deutsch" -> "de"
+            "kr", "kor", "korean" -> "ko"
+            else -> fallback
         }
     }
 
@@ -201,7 +238,18 @@ object LontarI18n {
         "copied" to "Disalin ke clipboard.",
         "thinking_label" to "Proses Berpikir",
         "connecting" to "Menghubungi",
-        "aborted" to "Generasi dihentikan oleh pengguna."
+        "aborted" to "Generasi dihentikan oleh pengguna.",
+        "btn_compact" to "Ringkas",
+        "btn_new_session" to "+ Sesi Baru",
+        "btn_settings" to "Pengaturan",
+        "compact_need_more" to "Minimal 2 pesan percakapan untuk diringkas.",
+        "session_pinned" to "Sesi dipin ke atas.",
+        "session_unpinned" to "Pin sesi dilepas.",
+        "session_options" to "Opsi sesi",
+        "menu_pin" to "Pin sesi ke atas",
+        "menu_unpin" to "Lepas pin sesi",
+        "menu_rename" to "Ubah nama sesi",
+        "menu_delete" to "Hapus sesi"
     )
 
     private val EN_STRINGS = mapOf(
@@ -221,7 +269,18 @@ object LontarI18n {
         "copied" to "Copied to clipboard.",
         "thinking_label" to "Model Thinking",
         "connecting" to "Contacting",
-        "aborted" to "Generation stopped by user."
+        "aborted" to "Generation stopped by user.",
+        "btn_compact" to "Compact",
+        "btn_new_session" to "+ New Session",
+        "btn_settings" to "Settings",
+        "compact_need_more" to "Need at least 2 messages to compact.",
+        "session_pinned" to "Session pinned to top.",
+        "session_unpinned" to "Session unpinned.",
+        "session_options" to "Session options",
+        "menu_pin" to "Pin session",
+        "menu_unpin" to "Unpin session",
+        "menu_rename" to "Rename session",
+        "menu_delete" to "Delete session"
     )
 
     private val ZH_STRINGS = mapOf(

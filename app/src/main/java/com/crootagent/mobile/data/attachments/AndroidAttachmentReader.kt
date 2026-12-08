@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.crootagent.mobile.data.model.ChatAttachment
@@ -84,9 +85,70 @@ object AndroidAttachmentReader {
             return renderPdfPagesAsAttachments(resolver, uri, name)
         }
 
+        val resolvedAudioMime = when {
+            mime.startsWith("audio/") -> mime
+            AttachmentExtractor.AUDIO_MIME_BY_EXT.containsKey(ext) -> AttachmentExtractor.AUDIO_MIME_BY_EXT[ext]
+            else -> null
+        }
+        if (resolvedAudioMime != null) {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_AUDIO_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas audio '$name'.")
+            val durationMs = extractMediaDurationMs(resolver, uri)
+            val format = if (ext == "wav") "wav" else "mp3"
+            return listOf(
+                ChatAttachment(
+                    kind = "audio",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    durationMs = durationMs,
+                    audioFormat = format,
+                    mimeType = resolvedAudioMime,
+                    base64Data = Base64.getEncoder().encodeToString(bytes)
+                )
+            )
+        }
+
+        val resolvedVideoMime = when {
+            mime.startsWith("video/") -> mime
+            AttachmentExtractor.VIDEO_MIME_BY_EXT.containsKey(ext) -> AttachmentExtractor.VIDEO_MIME_BY_EXT[ext]
+            else -> null
+        }
+        if (resolvedVideoMime != null) {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_VIDEO_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas video '$name'.")
+            val durationMs = extractMediaDurationMs(resolver, uri)
+            return listOf(
+                ChatAttachment(
+                    kind = "video",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    durationMs = durationMs,
+                    mimeType = resolvedVideoMime,
+                    base64Data = Base64.getEncoder().encodeToString(bytes)
+                )
+            )
+        }
+
         throw IllegalArgumentException(
-            "Format '$name' belum didukung. Gunakan teks/kode, .docx, PDF (<= 4 halaman visual), atau gambar."
+            "Format '$name' belum didukung. Gunakan teks/kode, .docx, PDF, gambar, audio, atau video."
         )
+    }
+
+    private fun extractMediaDurationMs(resolver: ContentResolver, uri: Uri): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            resolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                retriever.setDataSource(pfd.fileDescriptor)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+            } ?: 0L
+        } catch (_: Exception) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
+        }
     }
 
     private fun downscaleImageIfNeeded(bytes: ByteArray, mimeType: String): Pair<ByteArray, String> {

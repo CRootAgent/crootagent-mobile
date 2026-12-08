@@ -154,7 +154,7 @@
                 android:background="@color/border" />
 
             <LinearLayout
-                android:id="@+id/rowSettingsLanguage"
+                android:id="@+id/rowSettingsEndpoints"
                 android:layout_width="match_parent"
                 android:layout_height="56dp"
                 android:clickable="true"
@@ -172,17 +172,19 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bahasa Antarmuka &amp; AI"
+                        android:text="Endpoint API &amp; Penyedia"
                         android:textColor="@color/text_primary"
                         android:textSize="14sp" />
 
                     <TextView
-                        android:id="@+id/tvSettingsLangSub"
+                        android:id="@+id/tvSettingsEndpointSub"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Bahasa Indonesia (12 pilihan)"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:textColor="@color/text_secondary"
-                        android:textSize="11sp" />
+                        android:textSize="11sp"
+                        android:typeface="monospace" />
                 </LinearLayout>
 
                 <ImageView
@@ -191,6 +193,41 @@
                     android:contentDescription="Buka"
                     android:src="@drawable/ic_chevron_right"
                     app:tint="@color/text_secondary" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/border" />
+
+            <LinearLayout
+                android:id="@+id/rowSettingsLanguage"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Bahasa Aplikasi &amp; AI"
+                        android:textColor="@color/text_primary"
+                        android:textSize="14sp" />
+
+                    <TextView
+                        android:id="@+id/tvSettingsLangSub"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Mengikuti bahasa sistem Android"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 

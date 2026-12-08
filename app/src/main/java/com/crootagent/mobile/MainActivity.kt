@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -48,7 +49,6 @@ import com.crootagent.mobile.data.model.ChatSession
 import com.crootagent.mobile.data.model.StoredLontarConfig
 import com.crootagent.mobile.databinding.ActivityMainBinding
 import com.crootagent.mobile.ui.adapter.ChatAdapter
-import com.crootagent.mobile.ui.adapter.LanguageAdapter
 import com.crootagent.mobile.ui.adapter.ModelChoiceAdapter
 import com.crootagent.mobile.ui.adapter.ModelChoiceUi
 import com.crootagent.mobile.ui.adapter.SessionAdapter
@@ -95,6 +95,21 @@ class MainActivity : AppCompatActivity() {
         val action = pendingPermissionAction
         pendingPermissionAction = null
         if (granted) {
+            action?.invoke()
+        } else {
+            showFloatingNotice(
+                "Izin ditolak. Aktifkan izin di Pengaturan Aplikasi bila diperlukan.",
+                isError = true
+            )
+        }
+    }
+
+    private val requestMultiPermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val action = pendingPermissionAction
+        pendingPermissionAction = null
+        if (results.values.any { it }) {
             action?.invoke()
         } else {
             showFloatingNotice(
@@ -151,6 +166,7 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        viewModel.syncSystemLanguage(LontarI18n.resolveSystemLanguage(resources.configuration))
         setupWindowInsetsForIme()
         setupAdaptersAndRecyclerViews()
         applyThemeResources(this, resources.configuration)
@@ -161,6 +177,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val themedCtx = createConfigurationContext(newConfig)
+        viewModel.syncSystemLanguage(LontarI18n.resolveSystemLanguage(newConfig))
         applyThemeResources(themedCtx, newConfig)
     }
 
@@ -222,15 +239,13 @@ class MainActivity : AppCompatActivity() {
         binding.btnNewSession.setTextColor(onPrimaryInk)
         binding.btnSidebarImport.backgroundTintList = ColorStateList.valueOf(primaryContainer)
         binding.btnSidebarImport.setTextColor(onPrimaryContainer)
-        binding.btnSidebarLanguage.setTextColor(textPrimary)
         binding.btnSidebarSettings.setTextColor(textPrimary)
+        binding.tvComposerTelemetry.setTextColor(textSecondary)
 
         binding.setupOnboardingScroll.setBackgroundColor(bgDark)
         binding.tvSetupHeadline.setTextColor(textPrimary)
         binding.tvSetupSubtitle.setTextColor(textSecondary)
         binding.tvSetupPrivacyNote.setTextColor(textSecondary)
-        binding.btnSetupLanguage.backgroundTintList = ColorStateList.valueOf(primaryContainer)
-        binding.btnSetupLanguage.setTextColor(onPrimaryContainer)
         binding.btnSetupPickFile.backgroundTintList = ColorStateList.valueOf(primaryContainer)
         binding.btnSetupPickFile.setTextColor(onPrimaryContainer)
         binding.btnSetupActivate.backgroundTintList = ColorStateList.valueOf(primary)
@@ -298,6 +313,9 @@ class MainActivity : AppCompatActivity() {
                     .setDuration(260L)
                     .setInterpolator(calmInterpolator)
                     .start()
+            },
+            onTogglePin = { session ->
+                viewModel.togglePinSession(session.id)
             },
             onRename = { session ->
                 showRenameSessionSheet(session)
@@ -397,7 +415,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         bindCalmPress(
-            binding.btnSetupLanguage,
             binding.btnSetupPickFile,
             binding.btnSetupActivate,
             binding.btnOpenSidebar,
@@ -407,11 +424,9 @@ class MainActivity : AppCompatActivity() {
             binding.btnSend,
             binding.btnNewSession,
             binding.btnSidebarImport,
-            binding.btnSidebarLanguage,
             binding.btnSidebarSettings
         )
 
-        binding.btnSetupLanguage.setOnClickListener { showLanguagePickerSheet() }
         binding.btnSetupPickFile.setOnClickListener {
             activeImportEditBox = binding.etSetupBundle
             launchFilePickerWithPermission {
@@ -450,14 +465,18 @@ class MainActivity : AppCompatActivity() {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             showImportBundleSheet()
         }
-        binding.btnSidebarLanguage.setOnClickListener {
-            binding.drawerLayout.closeDrawer(GravityCompat.START)
-            showLanguagePickerSheet()
-        }
         binding.btnSidebarSettings.setOnClickListener {
             binding.drawerLayout.closeDrawer(GravityCompat.START)
             showSettingsSheet()
         }
+
+        binding.etPrompt.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                updateComposerTelemetry()
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
 
         binding.btnAttachFile.setOnClickListener {
             if (viewModel.isConfigured.value != true) {
@@ -506,18 +525,26 @@ class MainActivity : AppCompatActivity() {
 
         viewModel.activeModel.observe(this) { updateTopbarModelPill() }
         viewModel.provider.observe(this) { updateTopbarModelPill() }
+        viewModel.activeEndpoint.observe(this) { updateComposerTelemetry() }
+        viewModel.sessionTokenTotals.observe(this) { updateComposerTelemetry() }
+
+        viewModel.noticeEvent.observe(this) { event ->
+            if (event != null) {
+                showFloatingNotice(event.first, isError = event.second)
+                viewModel.consumeNoticeEvent()
+            }
+        }
 
         viewModel.language.observe(this) { langCode ->
             val code = LontarI18n.normalizeCode(langCode)
             chatAdapter.setLanguageCode(code)
-            binding.btnSetupLanguage.text = "Bahasa: ${code.uppercase()}"
-            binding.btnSidebarLanguage.text = "Bahasa: ${code.uppercase()}"
             updateWelcomeGreeting()
             applyLocalizedChrome(code, viewModel.isConfigured.value == true, viewModel.isLoading.value == true)
         }
 
         viewModel.attachments.observe(this) { list ->
             renderAttachmentStrip(list)
+            updateComposerTelemetry()
         }
 
         viewModel.isConfigured.observe(this) { ready ->
@@ -759,6 +786,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyLocalizedChrome(lang: String, ready: Boolean, loading: Boolean) {
         val ctx = currentThemedContext ?: this
         binding.etPrompt.hint = LontarI18n.tr(lang, if (ready) "hint_prompt" else "hint_locked")
+        binding.btnCompactChat.text = LontarI18n.tr(lang, "btn_compact")
+        binding.btnNewSession.text = LontarI18n.tr(lang, "btn_new_session")
+        binding.btnSidebarSettings.text = LontarI18n.tr(lang, "btn_settings")
         binding.btnSend.isEnabled = ready || loading
         binding.btnSend.setIconResource(if (loading) R.drawable.ic_stop_square else R.drawable.ic_arrow_up)
         val primary = ContextCompat.getColor(ctx, R.color.primary)
@@ -773,6 +803,24 @@ class MainActivity : AppCompatActivity() {
         val model = viewModel.activeModel.value.orEmpty()
         val prov = viewModel.provider.value.orEmpty()
         binding.tvTopActiveModel.text = if (prov.isNotBlank()) "$model · $prov" else model
+    }
+
+    private fun updateComposerTelemetry() {
+        val endpoint = viewModel.activeEndpoint.value.orEmpty()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+        val usage = viewModel.sessionTokenTotals.value
+        val promptStr = binding.etPrompt.text?.toString().orEmpty()
+        val (chars, draftTokens) = viewModel.estimateAttachmentStats(promptStr)
+
+        val parts = mutableListOf<String>()
+        if (endpoint.isNotEmpty()) parts.add(endpoint.take(30))
+        if (usage != null && usage.totalTokens > 0) {
+            parts.add("Sesi ${usage.totalTokens} tok (↑${usage.promptTokens} ↓${usage.completionTokens})")
+        }
+        parts.add("$chars kar (~$draftTokens tok)")
+        binding.tvComposerTelemetry.text = parts.joinToString(" · ")
     }
 
     private fun handlePickedUris(uris: List<Uri>) {
@@ -794,21 +842,119 @@ class MainActivity : AppCompatActivity() {
         val ctx = currentThemedContext ?: this
         binding.attachmentChipContainer.removeAllViews()
         binding.attachmentScroll.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+
+        val bgCard = ContextCompat.getDrawable(ctx, R.drawable.bg_m3_tonal_card)
+        val textPrimary = ContextCompat.getColor(ctx, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
+        val primary = ContextCompat.getColor(ctx, R.color.primary)
+        val accentRust = ContextCompat.getColor(ctx, R.color.accent_rust)
+        val padH = dpToPx(10f).toInt()
+        val padV = dpToPx(8f).toInt()
+        val thumbSize = dpToPx(42f).toInt()
+        val closeSize = dpToPx(36f).toInt()
+
         items.forEach { att ->
-            val chip = TextView(this).apply {
+            val card = LinearLayout(this).apply {
+                background = bgCard?.constantState?.newDrawable()?.mutate()
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dpToPx(58f).toInt()
+                setPadding(padH, padV, dpToPx(6f).toInt(), padV)
+            }
+
+            val thumbView = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(thumbSize, thumbSize).apply {
+                    marginEnd = dpToPx(10f).toInt()
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
                 background = ContextCompat.getDrawable(ctx, R.drawable.bg_model_pill)
-                setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                when {
+                    att.kind == "image" && !att.base64Data.isNullOrBlank() -> {
+                        val bmp = runCatching {
+                            val bytes = java.util.Base64.getDecoder().decode(att.base64Data)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        }.getOrNull()
+                        if (bmp != null) {
+                            setImageBitmap(bmp)
+                        } else {
+                            setPadding(dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt())
+                            setImageResource(R.drawable.ic_gallery)
+                            imageTintList = ColorStateList.valueOf(primary)
+                        }
+                    }
+                    att.kind == "video" -> {
+                        setPadding(dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt())
+                        setImageResource(R.drawable.ic_video)
+                        imageTintList = ColorStateList.valueOf(primary)
+                    }
+                    att.kind == "audio" -> {
+                        setPadding(dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt())
+                        setImageResource(R.drawable.ic_headphones)
+                        imageTintList = ColorStateList.valueOf(accentRust)
+                    }
+                    else -> {
+                        setPadding(dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt(), dpToPx(9f).toInt())
+                        setImageResource(R.drawable.ic_file_doc)
+                        imageTintList = ColorStateList.valueOf(accentRust)
+                    }
+                }
+            }
+
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dpToPx(6f).toInt() }
+            }
+
+            val tvName = TextView(this).apply {
+                text = att.name
+                setTextColor(textPrimary)
+                textSize = 13f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                maxWidth = dpToPx(172f).toInt()
+            }
+
+            val dur = AttachmentExtractor.formatDurationMs(att.durationMs)
+            val detailStr = when (att.kind) {
+                "image" -> "GAMBAR · ${AttachmentExtractor.formatByteSize(att.sizeBytes)}"
+                "video" -> listOfNotNull("VIDEO", dur.takeIf { it.isNotEmpty() }, AttachmentExtractor.formatByteSize(att.sizeBytes)).joinToString(" · ")
+                "audio" -> listOfNotNull("AUDIO", dur.takeIf { it.isNotEmpty() }, AttachmentExtractor.formatByteSize(att.sizeBytes)).joinToString(" · ")
+                else -> "${att.kind.uppercase()} · ~${att.estimatedTokens()} tok"
+            }
+
+            val tvMeta = TextView(this).apply {
+                text = detailStr
+                setTextColor(textSecondary)
                 textSize = 11f
-                setPadding(24, 12, 24, 12)
-                val info = if (att.kind == "image") "IMG" else "~${att.estimatedTokens()} tok"
-                text = "[${att.kind.uppercase()}] ${att.name} ($info)  ×"
+                maxLines = 1
+            }
+
+            textCol.addView(tvName)
+            textCol.addView(tvMeta)
+
+            val btnRemove = android.widget.ImageButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(closeSize, closeSize)
+                setImageResource(R.drawable.ic_close)
+                imageTintList = ColorStateList.valueOf(textPrimary)
+                setPadding(dpToPx(8f).toInt(), dpToPx(8f).toInt(), dpToPx(8f).toInt(), dpToPx(8f).toInt())
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_model_pill)
+                contentDescription = "Hapus lampiran ${att.name}"
                 setOnClickListener { viewModel.removeAttachment(att.id) }
             }
+
+            card.addView(thumbView)
+            card.addView(textCol)
+            card.addView(btnRemove)
+
             val lp = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = 12 }
-            binding.attachmentChipContainer.addView(chip, lp)
+            ).apply { marginEnd = dpToPx(10f).toInt() }
+            binding.attachmentChipContainer.addView(card, lp)
         }
     }
 
@@ -934,6 +1080,31 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
+    private fun runWithMultiplePermissions(
+        permissions: Array<String>,
+        rationaleTitle: String,
+        rationaleMessage: String,
+        onGranted: () -> Unit
+    ) {
+        val anyGranted = permissions.any {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (anyGranted) {
+            onGranted()
+            return
+        }
+        showConfirmSheet(
+            iconRes = R.drawable.ic_shield,
+            title = rationaleTitle,
+            message = rationaleMessage,
+            confirmLabel = "Izinkan",
+            destructive = false
+        ) {
+            pendingPermissionAction = onGranted
+            requestMultiPermissionsLauncher.launch(permissions)
+        }
+    }
+
     private fun runWithRuntimePermission(
         permission: String,
         rationaleTitle: String,
@@ -997,19 +1168,41 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.optionGallery).setOnClickListener {
             sheet.dismiss()
-            val galleryPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.READ_MEDIA_IMAGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runWithMultiplePermissions(
+                    arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO),
+                    "Izin Akses Galeri Foto & Video",
+                    "Diperlukan izin membaca foto/video agar Lontar dapat membuka media yang Anda pilih dari galeri."
+                ) {
+                    pickGalleryMedia.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    )
+                }
+            } else {
+                runWithRuntimePermission(
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    "Izin Akses Galeri Foto & Video",
+                    "Diperlukan izin membaca media agar Lontar dapat membuka foto dan video dari galeri."
+                ) {
+                    pickGalleryMedia.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                    )
+                }
+            }
+        }
+        view.findViewById<View>(R.id.optionAudio).setOnClickListener {
+            sheet.dismiss()
+            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Manifest.permission.READ_MEDIA_AUDIO
             } else {
                 Manifest.permission.READ_EXTERNAL_STORAGE
             }
             runWithRuntimePermission(
-                galleryPerm,
-                "Izin Akses Galeri Foto",
-                "Diperlukan izin membaca media agar Lontar dapat membuka foto yang Anda pilih dari galeri."
+                audioPerm,
+                "Izin Akses Audio",
+                "Diperlukan izin membaca audio agar Anda dapat melampirkan rekaman atau berkas suara."
             ) {
-                pickGalleryMedia.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                )
+                openAttachmentDocument.launch(arrayOf("audio/*"))
             }
         }
         view.findViewById<View>(R.id.optionFile).setOnClickListener {
@@ -1039,20 +1232,25 @@ class MainActivity : AppCompatActivity() {
 
         val tvSummary = view.findViewById<TextView>(R.id.tvConfigSummary)
         val tvModelSub = view.findViewById<TextView>(R.id.tvSettingsActiveModelSub)
+        val tvEndpointSub = view.findViewById<TextView>(R.id.tvSettingsEndpointSub)
         val tvLangSub = view.findViewById<TextView>(R.id.tvSettingsLangSub)
         val swFailover = view.findViewById<MaterialSwitch>(R.id.swAutoFailover)
 
         val cfg = viewModel.storedConfig.value
+        val usage = viewModel.sessionTokenTotals.value
         val langMeta = LontarI18n.languageFor(viewModel.language.value)
-        tvLangSub.text = "${langMeta.nativeName} · ${langMeta.menuLabel}"
+        tvLangSub.text = "Sistem Android: ${langMeta.nativeName}"
 
         if (cfg != null && cfg.hasAnyConfiguredProvider()) {
             val activeCount = cfg.providers.count { !it.value.apiKey.isNullOrBlank() } + cfg.customProviders.size
-            tvSummary.text = "Provider aktif: ${cfg.defaultProvider} (${cfg.activeModelId()}) · $activeCount provider terimpor"
+            val tokTxt = if (usage != null && usage.totalTokens > 0) " · Sesi: ${usage.totalTokens} tok" else ""
+            tvSummary.text = "Provider aktif: ${cfg.defaultProvider} (${cfg.activeModelId()}) · $activeCount provider$tokTxt\nEndpoint: ${cfg.activeEndpointUrl()}"
             tvModelSub.text = "${cfg.activeModelId()} · ${cfg.defaultProvider}"
+            tvEndpointSub.text = cfg.activeEndpointUrl().ifBlank { "Atur endpoint & base URL" }
         } else {
             tvSummary.text = "Belum ada kredensial terimpor."
             tvModelSub.text = "Ketuk untuk impor atau pilih model"
+            tvEndpointSub.text = "Tambah atau ubah endpoint API"
         }
 
         swFailover.isChecked = cfg?.autoFailover ?: true
@@ -1066,9 +1264,9 @@ class MainActivity : AppCompatActivity() {
             sheet.dismiss()
             showModelSwitcherTopSheet()
         }
-        view.findViewById<View>(R.id.rowSettingsLanguage).setOnClickListener {
+        view.findViewById<View>(R.id.rowSettingsEndpoints).setOnClickListener {
             sheet.dismiss()
-            showLanguagePickerSheet()
+            showEndpointsSheet()
         }
         view.findViewById<View>(R.id.rowSettingsExportMd).setOnClickListener {
             copyToClipboard("Lontar Session Markdown", viewModel.exportCurrentSessionMarkdown())
@@ -1096,17 +1294,147 @@ class MainActivity : AppCompatActivity() {
         sheet.show()
     }
 
-    private fun showLanguagePickerSheet() {
+    private fun showEndpointsSheet() {
         val themedCtx = currentThemedContext ?: this
-        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_language_picker, expanded = true)
+        val (sheet, view) = createLontarBottomSheet(R.layout.sheet_endpoints, expanded = true)
 
-        val currentCode = LontarI18n.normalizeCode(viewModel.language.value)
-        val rv = view.findViewById<RecyclerView>(R.id.rvLanguages)
-        rv.layoutManager = LinearLayoutManager(themedCtx)
-        rv.adapter = LanguageAdapter(LontarI18n.LANGUAGES, currentCode) { chosen ->
-            viewModel.selectLanguage(chosen.code)
-            showFloatingNotice("Bahasa: ${chosen.nativeName}")
-            sheet.dismiss()
+        val tvActive = view.findViewById<TextView>(R.id.tvEndpointActiveBanner)
+        val etId = view.findViewById<EditText>(R.id.etEndpointProviderId)
+        val etUrl = view.findViewById<EditText>(R.id.etEndpointUrl)
+        val etModel = view.findViewById<EditText>(R.id.etEndpointModel)
+        val etKey = view.findViewById<EditText>(R.id.etEndpointApiKey)
+        val btnSave = view.findViewById<MaterialButton>(R.id.btnSaveEndpoint)
+        val listContainer = view.findViewById<LinearLayout>(R.id.endpointListContainer)
+
+        val textPrimary = ContextCompat.getColor(themedCtx, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(themedCtx, R.color.text_secondary)
+        val primary = ContextCompat.getColor(themedCtx, R.color.primary)
+        val accentRust = ContextCompat.getColor(themedCtx, R.color.accent_rust)
+
+        fun renderEndpoints() {
+            val cfg = viewModel.storedConfig.value
+            val usage = viewModel.sessionTokenTotals.value
+            val activeProv = cfg?.defaultProvider ?: "-"
+            val activeUrl = cfg?.activeEndpointUrl()?.ifBlank { "-" } ?: "-"
+            val tokInfo = if (usage != null && usage.totalTokens > 0) {
+                "\nToken Sesi: ${usage.totalTokens} tok (↑${usage.promptTokens} ↓${usage.completionTokens})"
+            } else {
+                ""
+            }
+            tvActive.text = "Aktif: $activeProv (${cfg?.activeModelId() ?: "-"})\nEndpoint: $activeUrl$tokInfo"
+
+            listContainer.removeAllViews()
+            val cardBg = ContextCompat.getDrawable(themedCtx, R.drawable.bg_m3_card)
+            val pad = dpToPx(12f).toInt()
+
+            StoredLontarConfig.DEFAULT_URLS.forEach { (pid, defUrl) ->
+                val creds = cfg?.resolveCredentials(pid)
+                val effectiveUrl = cfg?.resolveEndpointUrl(pid).orEmpty().ifBlank { defUrl }
+                val effectiveModel = creds?.third ?: StoredLontarConfig.DEFAULT_MODELS[pid] ?: "-"
+                val isReady = creds != null
+
+                val row = LinearLayout(this).apply {
+                    background = cardBg?.constantState?.newDrawable()?.mutate()
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(pad, pad, pad, pad)
+                    setOnClickListener {
+                        etId.setText(pid)
+                        etUrl.setText(effectiveUrl)
+                        etModel.setText(effectiveModel)
+                        etKey.setText("")
+                    }
+                }
+                val tvTitle = TextView(this).apply {
+                    text = "$pid (${if (isReady) "Siap" else "Belum ada kunci"}) · $effectiveModel"
+                    setTextColor(if (pid == activeProv) primary else textPrimary)
+                    textSize = 13f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                }
+                val tvUrl = TextView(this).apply {
+                    text = effectiveUrl
+                    setTextColor(textSecondary)
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                }
+                row.addView(tvTitle)
+                row.addView(tvUrl)
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dpToPx(8f).toInt() }
+                listContainer.addView(row, lp)
+            }
+
+            cfg?.customProviders?.values?.forEach { cp ->
+                val row = LinearLayout(this).apply {
+                    background = cardBg?.constantState?.newDrawable()?.mutate()
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(pad, pad, pad, pad)
+                }
+                val infoCol = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        etId.setText(cp.name)
+                        etUrl.setText(cp.baseUrl)
+                        etModel.setText(cp.model)
+                        etKey.setText("")
+                    }
+                }
+                infoCol.addView(TextView(this).apply {
+                    text = "${cp.name} (Kustom) · ${cp.model}"
+                    setTextColor(primary)
+                    textSize = 13f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                })
+                infoCol.addView(TextView(this).apply {
+                    text = cp.baseUrl
+                    setTextColor(textSecondary)
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                })
+                val btnDel = TextView(this).apply {
+                    text = "Hapus"
+                    setTextColor(accentRust)
+                    textSize = 12f
+                    setTypeface(typeface, android.graphics.Typeface.BOLD)
+                    setPadding(dpToPx(8f).toInt(), dpToPx(6f).toInt(), dpToPx(4f).toInt(), dpToPx(6f).toInt())
+                    setOnClickListener {
+                        viewModel.removeCustomProvider(cp.name)
+                        renderEndpoints()
+                    }
+                }
+                row.addView(infoCol)
+                row.addView(btnDel)
+                val lp = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dpToPx(8f).toInt() }
+                listContainer.addView(row, lp)
+            }
+        }
+
+        renderEndpoints()
+
+        btnSave.setOnClickListener {
+            val pid = etId.text?.toString()?.trim().orEmpty()
+            val url = etUrl.text?.toString()?.trim().orEmpty()
+            val model = etModel.text?.toString()?.trim().orEmpty()
+            val key = etKey.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            if (pid.isEmpty() || url.isEmpty()) {
+                showFloatingNotice("Isi ID provider dan Base URL endpoint.", isError = true)
+                return@setOnClickListener
+            }
+            val canon = com.crootagent.mobile.data.crypto.SyncBundleCodec.canonicalProviderName(pid)
+            if (StoredLontarConfig.DEFAULT_URLS.containsKey(canon)) {
+                viewModel.updateProviderEndpoint(canon, url, key, model.takeIf { it.isNotEmpty() })
+            } else {
+                viewModel.upsertCustomProvider(canon, url, key, model.ifEmpty { "default-model" })
+            }
+            hideKeyboard(etUrl)
+            showFloatingNotice("Endpoint '$canon' disimpan.")
+            renderEndpoints()
         }
 
         sheet.show()

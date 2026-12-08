@@ -135,6 +135,7 @@ class ChatAdapter(
                     binding.tvRole.setTextColor(cachedOnPrimaryInk)
                     binding.tvModel.visibility = View.GONE
                     binding.tvFailoverBadge.visibility = View.GONE
+                    binding.tvTokenUsage.setTextColor(cachedOnPrimaryInk)
                     binding.tvMessageContent.setTextColor(cachedOnPrimaryInk)
                     binding.tvTimestamp.setTextColor(cachedOnPrimaryInk)
                     binding.btnCopyMessage.setTextColor(cachedOnPrimaryInk)
@@ -151,6 +152,7 @@ class ChatAdapter(
                     binding.btnToggleThinking.setTextColor(cachedTextSecondary)
                     binding.tvThinkingBody.setBackgroundColor(cachedInputBg)
                     binding.tvThinkingBody.setTextColor(cachedTextSecondary)
+                    binding.tvTokenUsage.setTextColor(cachedTextSecondary)
                     binding.tvMessageContent.setTextColor(cachedTextPrimary)
                     binding.tvTimestamp.setTextColor(cachedTextSecondary)
                     binding.btnCopyMessage.setTextColor(cachedPrimary)
@@ -159,6 +161,14 @@ class ChatAdapter(
 
             binding.tvTimestamp.text = timeFormat.format(Date(message.timestamp))
             binding.btnCopyMessage.text = LontarI18n.tr(languageCode, "btn_copy")
+            if (!isUser && message.totalTokens > 0) {
+                val estPrefix = if (message.isTokenEstimated) "~" else ""
+                binding.tvTokenUsage.visibility = View.VISIBLE
+                binding.tvTokenUsage.text =
+                    "${estPrefix}${message.totalTokens} tok (↑${message.promptTokens} ↓${message.completionTokens})"
+            } else {
+                binding.tvTokenUsage.visibility = View.GONE
+            }
             binding.bubbleContainer.setOnLongClickListener {
                 onCopyMessage(message)
                 true

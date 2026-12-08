@@ -44,15 +44,6 @@
                     android:textColor="@color/text_primary"
                     android:textSize="17sp"
                     android:textStyle="bold" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnSetupLanguage"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:text="Bahasa: ID"
-                    android:textSize="12sp"
-                    app:cornerRadius="20dp" />
             </LinearLayout>
 
             <ImageView
@@ -361,13 +352,14 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- Attachment Preview Chips -->
+            <!-- Attachment Preview Cards -->
             <HorizontalScrollView
                 android:id="@+id/attachmentScroll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingHorizontal="12dp"
-                android:paddingBottom="6dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="8dp"
                 android:scrollbars="none"
                 android:visibility="gone"
                 app:layout_constraintBottom_toTopOf="@id/inputBarWrapper">
@@ -376,18 +368,20 @@
                     android:id="@+id/attachmentChipContainer"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
                     android:orientation="horizontal" />
             </HorizontalScrollView>
 
             <!-- Material You Composer Bar -->
-            <FrameLayout
+            <LinearLayout
                 android:id="@+id/inputBarWrapper"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:background="@android:color/transparent"
+                android:orientation="vertical"
                 android:paddingHorizontal="12dp"
                 android:paddingTop="4dp"
-                android:paddingBottom="10dp"
+                android:paddingBottom="8dp"
                 app:layout_constraintBottom_toBottomOf="parent">
 
                 <LinearLayout
@@ -446,7 +440,20 @@
                         app:iconSize="20dp"
                         app:iconTint="@color/on_primary_ink" />
                 </LinearLayout>
-            </FrameLayout>
+
+                <TextView
+                    android:id="@+id/tvComposerTelemetry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:maxLines="1"
+                    android:paddingHorizontal="8dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="10sp"
+                    android:typeface="monospace" />
+            </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Collapsible Session Sidebar Drawer (Left) -->
@@ -537,32 +544,14 @@
                     android:textSize="12sp"
                     app:cornerRadius="14dp" />
 
-                <LinearLayout
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSidebarSettings"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSidebarLanguage"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
-                        android:text="Bahasa: ID"
-                        android:textSize="11sp"
-                        app:cornerRadius="14dp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnSidebarSettings"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
-                        android:layout_height="40dp"
-                        android:layout_weight="1"
-                        android:text="Pengaturan"
-                        android:textSize="11sp"
-                        app:cornerRadius="14dp" />
-                </LinearLayout>
+                    android:layout_height="42dp"
+                    android:text="Pengaturan &amp; Endpoint"
+                    android:textSize="12sp"
+                    app:cornerRadius="14dp" />
             </LinearLayout>
         </LinearLayout>
     </androidx.drawerlayout.widget.DrawerLayout>

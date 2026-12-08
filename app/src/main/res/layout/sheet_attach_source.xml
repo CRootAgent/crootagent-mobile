@@ -31,15 +31,16 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:layout_marginBottom="16dp"
-        android:text="Pilih foto kamera, gambar galeri, atau dokumen (.docx, PDF, kode)."
+        android:text="Pilih foto kamera, foto/video galeri, audio, atau dokumen (.docx, PDF, kode)."
         android:textColor="@color/text_secondary"
         android:textSize="12sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginBottom="10dp"
         android:orientation="horizontal"
-        android:weightSum="3">
+        android:weightSum="2">
 
         <LinearLayout
             android:id="@+id/optionCamera"
@@ -53,11 +54,12 @@
             android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="18dp">
 
             <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:contentDescription="Kamera"
                 android:src="@drawable/ic_camera"
                 app:tint="@color/primary" />
@@ -70,13 +72,21 @@
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Ambil foto baru"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/optionGallery"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="4dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:background="@drawable/bg_m3_card"
             android:clickable="true"
@@ -84,12 +94,13 @@
             android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="18dp">
 
             <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:contentDescription="Galeri"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:contentDescription="Galeri Foto dan Video"
                 android:src="@drawable/ic_gallery"
                 app:tint="@color/primary" />
 
@@ -101,6 +112,61 @@
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Foto &amp; Video"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:weightSum="2">
+
+        <LinearLayout
+            android:id="@+id/optionAudio"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_m3_card"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="18dp">
+
+            <ImageView
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:contentDescription="Audio dan Suara"
+                android:src="@drawable/ic_headphones"
+                app:tint="@color/accent_rust" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Audio"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="MP3, WAV, M4A"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <LinearLayout
@@ -115,11 +181,12 @@
             android:foreground="?attr/selectableItemBackground"
             android:gravity="center"
             android:orientation="vertical"
+            android:paddingHorizontal="10dp"
             android:paddingVertical="18dp">
 
             <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:contentDescription="File dan Dokumen"
                 android:src="@drawable/ic_file_doc"
                 app:tint="@color/accent_rust" />
@@ -128,10 +195,18 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:text="File"
+                android:text="File &amp; Video"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="DOCX, PDF, Kode, Media"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

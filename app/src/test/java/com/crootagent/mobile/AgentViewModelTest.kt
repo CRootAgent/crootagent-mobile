@@ -175,4 +175,75 @@ class AgentViewModelTest {
         vm.renameSession(sid, "Auth API Production")
         assertEquals("Auth API Production", vm.sessions.value?.firstOrNull()?.title)
     }
+
+    @Test
+    fun failoverAutomaticallySwitchesActiveModelCompactWorksOnTwoMessagesAndPinSortsTop() = runTest(testDispatcher) {
+        val fakeClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                if (url.contains("groq.com")) {
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(429)
+                        .message("Rate Limit")
+                        .body("{\"error\":{\"message\":\"Limit reached\"}}".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else if (url.contains("generativelanguage")) {
+                    val sse = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Sukses pindah provider\"}]}}],\"usageMetadata\":{\"promptTokenCount\":21,\"candidatesTokenCount\":9,\"totalTokenCount\":30}}\n\n"
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                } else {
+                    val sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Sukses pindah provider\"}}],\"usage\":{\"prompt_tokens\":21,\"completion_tokens\":9,\"total_tokens\":30}}\n\ndata: [DONE]\n\n"
+                    okhttp3.Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                        .build()
+                }
+            }
+            .build()
+
+        val vm = AgentViewModel(AgentRepository(testDispatcher, fakeClient), storage)
+        vm.importBundle(GOLDEN_CLI_VECTOR, "lontar2026", replaceAll = false)
+        vm.updateProviderEndpoint(
+            "gemini",
+            "https://generativelanguage.googleapis.com",
+            "AIza-backup-key",
+            "gemini-3.5-flash-lite"
+        )
+        assertEquals("groq", vm.provider.value)
+
+        // Send on groq -> hits 429 -> fails over to gemini -> active provider & model auto-switch!
+        vm.sendMessage("Cek failover otomatis")
+        advanceUntilIdle()
+        assertEquals("gemini", vm.provider.value)
+        assertEquals("gemini-3.5-flash-lite", vm.activeModel.value)
+        assertEquals("gemini", storage.load()?.defaultProvider)
+        assertEquals(30, vm.sessionTokenTotals.value?.totalTokens)
+
+        // Ringkas should work cleanly even when only 2 messages exist
+        vm.compactCurrentSession()
+        advanceUntilIdle()
+        assertEquals(1, vm.messages.value?.size)
+        assertTrue(vm.messages.value?.first()?.content?.contains("Konteks Ringkas") == true)
+
+        // Pin session moves newly pinned older session above newer session
+        val firstSessionId = vm.activeSessionId.value.orEmpty()
+        vm.createNewSession()
+        assertEquals(2, vm.sessions.value?.size)
+        assertEquals(firstSessionId, vm.sessions.value?.get(1)?.id)
+
+        vm.togglePinSession(firstSessionId)
+        assertEquals(firstSessionId, vm.sessions.value?.first()?.id)
+        assertTrue(vm.sessions.value?.first()?.isPinned == true)
+    }
 }

@@ -1,5 +1,6 @@
 package com.crootagent.mobile.data.repository
 
+import com.crootagent.mobile.data.attachments.AttachmentExtractor
 import com.crootagent.mobile.data.crypto.SyncBundleCodec
 import com.crootagent.mobile.data.i18n.LontarI18n
 import com.crootagent.mobile.data.model.ChatAttachment
@@ -33,6 +34,32 @@ class AgentRepository(
         get() = customClient ?: SHARED_OK_HTTP_CLIENT
 
     private class ProviderHttpException(val statusCode: Int, message: String) : RuntimeException(message)
+
+    data class ProviderReply(
+        val content: String,
+        val thinking: String,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
+        val totalTokens: Int = 0,
+        val isTokenEstimated: Boolean = false
+    )
+
+    data class SseDeltaExtraction(
+        val text: String = "",
+        val thinking: String = "",
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
+        val totalTokens: Int = 0
+    )
+
+    data class CompactionResult(
+        val messages: List<ChatMessage>,
+        val compactedCount: Int,
+        val usedAi: Boolean,
+        val usedProviderId: String? = null,
+        val usedModelId: String? = null,
+        val failedOverFrom: String? = null
+    )
 
     internal class ThinkStreamFilter {
         private var inThink = false
@@ -229,8 +256,10 @@ class AgentRepository(
 
         val cleanHistory = sanitizeConversationHistory(history)
         val systemPrompt = LontarI18n.modeSystemPrompt(config.mode, config.language)
-        val combinedPrompt = combinePromptWithAttachments(prompt, attachments)
-        val imageAttachments = attachments.filter { it.kind == "image" && !it.base64Data.isNullOrBlank() }
+        val baseChars = systemPrompt.length +
+            cleanHistory.sumOf { it.content.length } +
+            prompt.length +
+            attachments.sumOf { it.textContent?.length ?: 1024 }
 
         var lastError: Exception? = null
         var lastModelBadge = "$primaryProvider"
@@ -247,24 +276,31 @@ class AgentRepository(
             onStatus(providerId, modelToUse, fromPrev)
 
             try {
-                val (reply, thinking) = executeSingleProvider(
+                val replyData = executeSingleProvider(
                     providerId = providerId,
                     baseUrl = rawBaseUrl,
                     apiKey = apiKey,
                     model = modelToUse,
                     systemPrompt = systemPrompt,
                     history = cleanHistory,
-                    userPrompt = combinedPrompt,
-                    images = imageAttachments,
+                    rawUserPrompt = prompt,
+                    attachments = attachments,
+                    fallbackPromptChars = baseChars,
                     onDelta = onDelta
                 )
 
                 return@withContext ChatMessage(
                     role = "assistant",
-                    content = reply,
-                    thinking = thinking,
+                    content = replyData.content,
+                    thinking = replyData.thinking,
                     model = "$modelToUse [$providerId]",
-                    failedOverFrom = if (providerId != primaryProvider) primaryProvider else null
+                    usedProviderId = providerId,
+                    usedModelId = modelToUse,
+                    failedOverFrom = if (providerId != primaryProvider) primaryProvider else null,
+                    promptTokens = replyData.promptTokens,
+                    completionTokens = replyData.completionTokens,
+                    totalTokens = replyData.totalTokens,
+                    isTokenEstimated = replyData.isTokenEstimated
                 )
             } catch (e: CancellationException) {
                 throw e
@@ -283,6 +319,23 @@ class AgentRepository(
         )
     }
 
+    private fun finalizeTokenUsage(
+        promptTokens: Int,
+        completionTokens: Int,
+        totalTokens: Int,
+        fallbackPromptChars: Int,
+        replyText: String
+    ): Triple<Int, Int, Boolean> {
+        if (promptTokens > 0 || completionTokens > 0 || totalTokens > 0) {
+            val resolvedTotal = if (totalTokens > 0) totalTokens else promptTokens + completionTokens
+            val resolvedComp = if (completionTokens > 0) completionTokens else maxOf(0, resolvedTotal - promptTokens)
+            return Triple(promptTokens, resolvedComp, false)
+        }
+        val estIn = maxOf(1, (fallbackPromptChars + 3) / 4)
+        val estOut = maxOf(1, (replyText.length + 3) / 4)
+        return Triple(estIn, estOut, true)
+    }
+
     private suspend fun executeSingleProvider(
         providerId: String,
         baseUrl: String,
@@ -290,14 +343,21 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         history: List<ChatMessage>,
-        userPrompt: String,
-        images: List<ChatAttachment>,
+        rawUserPrompt: String,
+        attachments: List<ChatAttachment>,
+        fallbackPromptChars: Int,
         onDelta: (String, String) -> Unit
-    ): Pair<String, String> {
+    ): ProviderReply {
         return when (providerId) {
-            "gemini" -> callGeminiStreaming(baseUrl, apiKey, model, systemPrompt, history, userPrompt, images, onDelta)
-            "anthropic" -> callAnthropicStreaming(baseUrl, apiKey, model, systemPrompt, history, userPrompt, images, onDelta)
-            else -> callOpenAiStreaming(providerId, baseUrl, apiKey, model, systemPrompt, history, userPrompt, images, onDelta)
+            "gemini" -> callGeminiStreaming(
+                baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+            )
+            "anthropic" -> callAnthropicStreaming(
+                baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+            )
+            else -> callOpenAiStreaming(
+                providerId, baseUrl, apiKey, model, systemPrompt, history, rawUserPrompt, attachments, fallbackPromptChars, onDelta
+            )
         }
     }
 
@@ -307,13 +367,18 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         history: List<ChatMessage>,
-        userPrompt: String,
-        images: List<ChatAttachment>,
+        rawUserPrompt: String,
+        attachments: List<ChatAttachment>,
+        fallbackPromptChars: Int,
         onDelta: (String, String) -> Unit
-    ): Pair<String, String> {
+    ): ProviderReply {
         val cleanBase = rawBaseUrl.trimEnd('/')
         val encodedModel = URLEncoder.encode(model, "UTF-8").replace("+", "%20")
         val url = "$cleanBase/v1beta/models/$encodedModel:streamGenerateContent?alt=sse"
+        val userPrompt = combinePromptWithAttachments(rawUserPrompt, attachments, includeMediaFallbackNotes = false)
+        val inlineMedia = attachments.filter {
+            (it.kind == "image" || it.kind == "audio" || it.kind == "video") && !it.base64Data.isNullOrBlank()
+        }
 
         val contents = JsonArray().apply {
             history.forEach { msg ->
@@ -328,11 +393,11 @@ class AgentRepository(
                 addProperty("role", "user")
                 add("parts", JsonArray().apply {
                     add(JsonObject().apply { addProperty("text", userPrompt) })
-                    images.forEach { img ->
+                    inlineMedia.forEach { media ->
                         add(JsonObject().apply {
                             add("inlineData", JsonObject().apply {
-                                addProperty("mimeType", img.mimeType ?: "image/jpeg")
-                                addProperty("data", img.base64Data)
+                                addProperty("mimeType", media.mimeType ?: if (media.kind == "audio") "audio/mpeg" else if (media.kind == "video") "video/mp4" else "image/jpeg")
+                                addProperty("data", media.base64Data)
                             })
                         })
                     }
@@ -356,7 +421,7 @@ class AgentRepository(
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        return executeSseOrJson("gemini", req, onDelta, sseExtractor = { json ->
+        return executeSseOrJson("gemini", req, fallbackPromptChars, onDelta, sseExtractor = { json ->
             val parts = json.getAsJsonArray("candidates")
                 ?.firstOrNull()?.asJsonObject
                 ?.getAsJsonObject("content")
@@ -371,7 +436,11 @@ class AgentRepository(
                     if (isThought) thinking += t else text += t
                 }
             }
-            text to thinking
+            val um = json.getAsJsonObject("usageMetadata")
+            val pTok = um?.get("promptTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val cTok = um?.get("candidatesTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val tTok = um?.get("totalTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            SseDeltaExtraction(text, thinking, pTok, cTok, tTok)
         }, nonSseExtractor = { rawJson ->
             val root = JsonParser.parseString(rawJson).asJsonObject
             val parts = root.getAsJsonArray("candidates")
@@ -380,7 +449,14 @@ class AgentRepository(
                 ?.getAsJsonArray("parts")
             val combined = parts?.joinToString("\n") { it.asJsonObject.get("text")?.asString.orEmpty() }
                 ?.trim().orEmpty()
-            splitThinkingAndContent(combined)
+            val (content, thinking) = splitThinkingAndContent(combined)
+            val um = root.getAsJsonObject("usageMetadata")
+            val pTok = um?.get("promptTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val cTok = um?.get("candidatesTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val tTok = um?.get("totalTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val finalContent = content.ifEmpty { combined }
+            val (fp, fc, est) = finalizeTokenUsage(pTok, cTok, tTok, fallbackPromptChars, finalContent)
+            ProviderReply(finalContent, thinking, fp, fc, fp + fc, est)
         })
     }
 
@@ -390,12 +466,15 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         history: List<ChatMessage>,
-        userPrompt: String,
-        images: List<ChatAttachment>,
+        rawUserPrompt: String,
+        attachments: List<ChatAttachment>,
+        fallbackPromptChars: Int,
         onDelta: (String, String) -> Unit
-    ): Pair<String, String> {
+    ): ProviderReply {
         val cleanBase = rawBaseUrl.trimEnd('/')
         val url = "$cleanBase/v1/messages"
+        val userPrompt = combinePromptWithAttachments(rawUserPrompt, attachments, includeMediaFallbackNotes = true)
+        val images = attachments.filter { it.kind == "image" && !it.base64Data.isNullOrBlank() }
 
         val msgs = JsonArray().apply {
             history.forEach { msg ->
@@ -445,23 +524,40 @@ class AgentRepository(
             .post(body.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        return executeSseOrJson("anthropic", req, onDelta, sseExtractor = { json ->
-            if (json.get("type")?.asString == "content_block_delta") {
-                val d = json.getAsJsonObject("delta")
-                val kind = d?.get("type")?.asString.orEmpty()
-                when (kind) {
-                    "thinking_delta" -> "" to d?.get("thinking")?.asString.orEmpty()
-                    else -> d?.get("text")?.asString.orEmpty() to ""
+        return executeSseOrJson("anthropic", req, fallbackPromptChars, onDelta, sseExtractor = { json ->
+            when (json.get("type")?.asString) {
+                "message_start" -> {
+                    val u = json.getAsJsonObject("message")?.getAsJsonObject("usage")
+                    val pTok = u?.get("input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                    SseDeltaExtraction(promptTokens = pTok)
                 }
-            } else {
-                "" to ""
+                "message_delta" -> {
+                    val u = json.getAsJsonObject("usage")
+                    val cTok = u?.get("output_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+                    SseDeltaExtraction(completionTokens = cTok)
+                }
+                "content_block_delta" -> {
+                    val d = json.getAsJsonObject("delta")
+                    val kind = d?.get("type")?.asString.orEmpty()
+                    when (kind) {
+                        "thinking_delta" -> SseDeltaExtraction(thinking = d?.get("thinking")?.asString.orEmpty())
+                        else -> SseDeltaExtraction(text = d?.get("text")?.asString.orEmpty())
+                    }
+                }
+                else -> SseDeltaExtraction()
             }
         }, nonSseExtractor = { rawJson ->
             val root = JsonParser.parseString(rawJson).asJsonObject
             val reply = root.getAsJsonArray("content")
                 ?.mapNotNull { it.asJsonObject.get("text")?.takeIf { t -> !t.isJsonNull }?.asString }
                 ?.joinToString("\n")?.trim().orEmpty()
-            splitThinkingAndContent(reply)
+            val (content, thinking) = splitThinkingAndContent(reply)
+            val u = root.getAsJsonObject("usage")
+            val pTok = u?.get("input_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val cTok = u?.get("output_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val finalContent = content.ifEmpty { reply }
+            val (fp, fc, est) = finalizeTokenUsage(pTok, cTok, pTok + cTok, fallbackPromptChars, finalContent)
+            ProviderReply(finalContent, thinking, fp, fc, fp + fc, est)
         })
     }
 
@@ -472,16 +568,30 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         history: List<ChatMessage>,
-        userPrompt: String,
-        images: List<ChatAttachment>,
+        rawUserPrompt: String,
+        attachments: List<ChatAttachment>,
+        fallbackPromptChars: Int,
         onDelta: (String, String) -> Unit
-    ): Pair<String, String> {
+    ): ProviderReply {
         val normalizedBase = if (providerId == "ollama") {
             SyncBundleCodec.normalizeOllamaUrl(rawBaseUrl)
         } else {
             SyncBundleCodec.normalizeCustomBaseUrl(rawBaseUrl)
         }
         val url = "$normalizedBase/chat/completions"
+
+        val supportsInlineAudio = Regex("audio|gemini", RegexOption.IGNORE_CASE).containsMatchIn(model)
+        val images = attachments.filter { it.kind == "image" && !it.base64Data.isNullOrBlank() }
+        val inlineAudios = if (supportsInlineAudio) {
+            attachments.filter {
+                it.kind == "audio" && !it.base64Data.isNullOrBlank() &&
+                    (it.audioFormat == "wav" || it.audioFormat == "mp3")
+            }
+        } else {
+            emptyList()
+        }
+        val noteAttachments = attachments.filter { it.kind != "audio" || !inlineAudios.contains(it) }
+        val userPrompt = combinePromptWithAttachments(rawUserPrompt, noteAttachments, includeMediaFallbackNotes = true)
 
         val msgs = JsonArray().apply {
             add(JsonObject().apply {
@@ -496,7 +606,7 @@ class AgentRepository(
             }
             add(JsonObject().apply {
                 addProperty("role", "user")
-                if (images.isEmpty()) {
+                if (images.isEmpty() && inlineAudios.isEmpty()) {
                     addProperty("content", userPrompt)
                 } else {
                     add("content", JsonArray().apply {
@@ -510,6 +620,15 @@ class AgentRepository(
                                 addProperty("type", "image_url")
                                 add("image_url", JsonObject().apply {
                                     addProperty("url", "data:$mime;base64,${img.base64Data}")
+                                })
+                            })
+                        }
+                        inlineAudios.forEach { aud ->
+                            add(JsonObject().apply {
+                                addProperty("type", "input_audio")
+                                add("input_audio", JsonObject().apply {
+                                    addProperty("data", aud.base64Data)
+                                    addProperty("format", aud.audioFormat ?: "mp3")
                                 })
                             })
                         }
@@ -532,13 +651,17 @@ class AgentRepository(
             builder.addHeader("Authorization", "Bearer $apiKey")
         }
 
-        return executeSseOrJson(providerId, builder.build(), onDelta, sseExtractor = { json ->
+        return executeSseOrJson(providerId, builder.build(), fallbackPromptChars, onDelta, sseExtractor = { json ->
             val delta = json.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject?.getAsJsonObject("delta")
             val text = delta?.get("content")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
             val reason = delta?.get("reasoning_content")?.takeIf { !it.isJsonNull }?.asString
                 ?: delta?.get("reasoning")?.takeIf { !it.isJsonNull }?.asString
                 ?: ""
-            text to reason
+            val u = json.getAsJsonObject("usage")
+            val pTok = u?.get("prompt_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val cTok = u?.get("completion_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val tTok = u?.get("total_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            SseDeltaExtraction(text, reason, pTok, cTok, tTok)
         }, nonSseExtractor = { rawJson ->
             val root = JsonParser.parseString(rawJson).asJsonObject
             val msgObj = root.getAsJsonArray("choices")?.firstOrNull()?.asJsonObject?.getAsJsonObject("message")
@@ -546,17 +669,24 @@ class AgentRepository(
             val reason = msgObj?.get("reasoning_content")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
             val (clean, inlineThink) = splitThinkingAndContent(reply)
             val combinedThink = listOf(reason.trim(), inlineThink).filter { it.isNotEmpty() }.joinToString("\n\n")
-            (clean.ifEmpty { reply.trim() }) to combinedThink
+            val finalContent = clean.ifEmpty { reply.trim() }
+            val u = root.getAsJsonObject("usage")
+            val pTok = u?.get("prompt_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val cTok = u?.get("completion_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val tTok = u?.get("total_tokens")?.takeIf { !it.isJsonNull }?.asInt ?: 0
+            val (fp, fc, est) = finalizeTokenUsage(pTok, cTok, tTok, fallbackPromptChars, finalContent)
+            ProviderReply(finalContent, combinedThink, fp, fc, fp + fc, est)
         })
     }
 
     private suspend fun executeSseOrJson(
         providerLabel: String,
         request: Request,
+        fallbackPromptChars: Int,
         onDelta: (String, String) -> Unit,
-        sseExtractor: (JsonObject) -> Pair<String, String>,
-        nonSseExtractor: (String) -> Pair<String, String>
-    ): Pair<String, String> {
+        sseExtractor: (JsonObject) -> SseDeltaExtraction,
+        nonSseExtractor: (String) -> ProviderReply
+    ): ProviderReply {
         val call = okHttpClient.newCall(request)
         val response: Response = call.execute()
         response.use { res ->
@@ -579,11 +709,14 @@ class AgentRepository(
 
             if (contentType.contains("application/json") && !contentType.contains("event-stream")) {
                 val raw = body.string()
-                val (content, thinking) = nonSseExtractor(raw)
-                if (content.isBlank() && thinking.isBlank()) {
+                val parsed = nonSseExtractor(raw)
+                if (parsed.content.isBlank() && parsed.thinking.isBlank()) {
                     throw IllegalStateException("$providerLabel mengembalikan respons kosong.")
                 }
-                return (content.ifBlank { thinking }) to (if (content.isNotBlank()) thinking else "")
+                return parsed.copy(
+                    content = parsed.content.ifBlank { parsed.thinking },
+                    thinking = if (parsed.content.isNotBlank()) parsed.thinking else ""
+                )
             }
 
             val source: BufferedSource = body.source()
@@ -591,6 +724,7 @@ class AgentRepository(
             val rawLines = StringBuilder()
             var parsedAnyEvent = false
             var lastEmitMs = 0L
+            val tokenUsage = IntArray(3) // [0]=prompt, [1]=completion, [2]=total
 
             while (!source.exhausted()) {
                 currentCoroutineContext().ensureActive()
@@ -602,12 +736,15 @@ class AgentRepository(
                 if (payload.isEmpty() || payload == "[DONE]") continue
                 val jsonObj = runCatching { JsonParser.parseString(payload).asJsonObject }.getOrNull() ?: continue
                 parsedAnyEvent = true
-                val (textDelta, reasonDelta) = sseExtractor(jsonObj)
-                if (reasonDelta.isNotEmpty()) filter.pushReasoning(reasonDelta)
-                if (textDelta.isNotEmpty()) filter.pushText(textDelta)
+                val extracted = sseExtractor(jsonObj)
+                if (extracted.promptTokens > 0) tokenUsage[0] = extracted.promptTokens
+                if (extracted.completionTokens > 0) tokenUsage[1] = extracted.completionTokens
+                if (extracted.totalTokens > 0) tokenUsage[2] = extracted.totalTokens
+                if (extracted.thinking.isNotEmpty()) filter.pushReasoning(extracted.thinking)
+                if (extracted.text.isNotEmpty()) filter.pushText(extracted.text)
 
                 val now = System.currentTimeMillis()
-                if ((textDelta.isNotEmpty() || reasonDelta.isNotEmpty()) && now - lastEmitMs >= 110L) {
+                if ((extracted.text.isNotEmpty() || extracted.thinking.isNotEmpty()) && now - lastEmitMs >= 110L) {
                     lastEmitMs = now
                     val (curText, curThink) = filter.snapshot()
                     onDelta(curText, curThink)
@@ -616,13 +753,22 @@ class AgentRepository(
 
             val (flushedText, flushedThink) = filter.flush()
             if (parsedAnyEvent && (flushedText.isNotEmpty() || flushedThink.isNotEmpty())) {
-                return (flushedText.ifEmpty { flushedThink }) to (if (flushedText.isNotEmpty()) flushedThink else "")
+                val finalContent = flushedText.ifEmpty { flushedThink }
+                val finalThink = if (flushedText.isNotEmpty()) flushedThink else ""
+                val (fp, fc, est) = finalizeTokenUsage(
+                    tokenUsage[0],
+                    tokenUsage[1],
+                    tokenUsage[2],
+                    fallbackPromptChars,
+                    finalContent
+                )
+                return ProviderReply(finalContent, finalThink, fp, fc, fp + fc, est)
             }
 
             val fallbackRaw = rawLines.toString().trim()
             if (fallbackRaw.startsWith("{")) {
-                val (content, thinking) = nonSseExtractor(fallbackRaw)
-                if (content.isNotBlank()) return content to thinking
+                val parsed = nonSseExtractor(fallbackRaw)
+                if (parsed.content.isNotBlank()) return parsed
             }
 
             throw IllegalStateException("$providerLabel mengembalikan respons stream kosong.")
@@ -678,10 +824,19 @@ class AgentRepository(
     }
 
     suspend fun compactMessages(history: List<ChatMessage>, config: StoredLontarConfig): List<ChatMessage> {
+        return compactMessagesDetailed(history, config).messages
+    }
+
+    suspend fun compactMessagesDetailed(history: List<ChatMessage>, config: StoredLontarConfig): CompactionResult {
         val valid = history.filter { !it.isUiNotice && it.content.isNotBlank() }
-        if (valid.size <= 4) return valid
-        val older = valid.dropLast(4)
-        val recent = valid.takeLast(4)
+        if (valid.size < 2) return CompactionResult(valid, compactedCount = 0, usedAi = false)
+        val keepCount = when {
+            valid.size > 4 -> 4
+            valid.size >= 3 -> 2
+            else -> 0
+        }
+        val older = if (keepCount > 0) valid.dropLast(keepCount) else valid
+        val recent = if (keepCount > 0) valid.takeLast(keepCount) else emptyList()
         val transcript = older.joinToString("\n\n") { m ->
             val who = if (m.role == "user") "User" else "Lontar"
             "$who: ${m.content.take(1000)}"
@@ -701,8 +856,9 @@ class AgentRepository(
             null
         }
 
-        val summaryBody = if (aiAttempt != null && !aiAttempt.isUiNotice && aiAttempt.content.isNotBlank()) {
-            aiAttempt.content
+        val usedAi = aiAttempt != null && !aiAttempt.isUiNotice && aiAttempt.content.isNotBlank()
+        val summaryBody = if (usedAi) {
+            aiAttempt!!.content
         } else {
             older.takeLast(6).joinToString("\n") { m ->
                 "- ${m.role}: ${m.content.replace(Regex("\\s+"), " ").take(140)}"
@@ -714,15 +870,41 @@ class AgentRepository(
             content = "[Konteks Ringkas Sesi (${older.size} pesan sebelumnya)]\n$summaryBody",
             model = "compacted"
         )
-        return listOf(anchor) + recent
+        return CompactionResult(
+            messages = listOf(anchor) + recent,
+            compactedCount = older.size,
+            usedAi = usedAi,
+            usedProviderId = aiAttempt?.usedProviderId,
+            usedModelId = aiAttempt?.usedModelId,
+            failedOverFrom = aiAttempt?.failedOverFrom
+        )
     }
 
-    private fun combinePromptWithAttachments(prompt: String, attachments: List<ChatAttachment>): String {
-        val docs = attachments.filter { it.kind != "image" && !it.textContent.isNullOrBlank() }
-        if (docs.isEmpty()) return prompt
-        val joined = docs.joinToString("\n\n---\n\n") { doc ->
-            "[Lampiran: ${doc.name} | ${doc.kind.uppercase()}]\n${doc.textContent}"
+    private fun combinePromptWithAttachments(
+        prompt: String,
+        attachments: List<ChatAttachment>,
+        includeMediaFallbackNotes: Boolean = true
+    ): String {
+        val sections = mutableListOf<String>()
+        attachments
+            .filter { it.kind != "image" && it.kind != "audio" && it.kind != "video" && !it.textContent.isNullOrBlank() }
+            .forEach { doc ->
+                sections.add("[Lampiran: ${doc.name} | ${doc.kind.uppercase()}]\n${doc.textContent}")
+            }
+        if (includeMediaFallbackNotes) {
+            attachments
+                .filter { it.kind == "audio" || it.kind == "video" }
+                .forEach { media ->
+                    val dur = AttachmentExtractor.formatDurationMs(media.durationMs)
+                    val meta = listOfNotNull(
+                        media.mimeType,
+                        AttachmentExtractor.formatByteSize(media.sizeBytes),
+                        dur.takeIf { it.isNotEmpty() }?.let { "durasi $it" }
+                    ).joinToString(", ")
+                    sections.add("[Lampiran ${media.kind.uppercase()}: ${media.name} ($meta) - Gunakan model Gemini untuk pemrosesan media penuh]")
+                }
         }
-        return "$joined\n\n[Pertanyaan Pengguna]\n$prompt"
+        if (sections.isEmpty()) return prompt
+        return "${sections.joinToString("\n\n---\n\n")}\n\n[Pertanyaan Pengguna]\n$prompt"
     }
 }

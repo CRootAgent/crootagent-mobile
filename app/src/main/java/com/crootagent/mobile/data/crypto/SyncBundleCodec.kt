@@ -269,4 +269,81 @@ object SyncBundleCodec {
             recentModels = nextRecent.take(8)
         )
     }
+
+    fun updateProviderEndpoint(
+        config: StoredLontarConfig,
+        providerId: String,
+        baseUrl: String?,
+        apiKey: String? = null,
+        model: String? = null
+    ): StoredLontarConfig {
+        val canon = canonicalProviderName(providerId)
+        if (canon.isEmpty()) return config
+        val cleanUrl = baseUrl?.trim()?.let { raw ->
+            if (raw.isEmpty()) null
+            else if (canon == "ollama") normalizeOllamaUrl(raw) else normalizeCustomBaseUrl(raw)
+        }
+        val cleanModel = model?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+
+        val custom = config.customProviders[canon]
+        if (custom != null) {
+            val updatedCustom = config.customProviders.toMutableMap()
+            updatedCustom[canon] = custom.copy(
+                baseUrl = cleanUrl ?: custom.baseUrl,
+                apiKey = if (apiKey != null) cleanKey else custom.apiKey,
+                model = cleanModel ?: custom.model
+            )
+            return config.copy(customProviders = updatedCustom)
+        }
+
+        val updatedProviders = config.providers.toMutableMap()
+        val prev = updatedProviders[canon] ?: SyncProviderEntry()
+        updatedProviders[canon] = prev.copy(
+            baseUrl = cleanUrl,
+            apiKey = if (apiKey != null) cleanKey else prev.apiKey,
+            model = cleanModel ?: prev.model
+        )
+        return config.copy(providers = updatedProviders)
+    }
+
+    fun upsertCustomProvider(
+        config: StoredLontarConfig,
+        providerId: String,
+        baseUrl: String,
+        apiKey: String?,
+        model: String
+    ): StoredLontarConfig {
+        val canon = canonicalProviderName(providerId)
+        val cleanUrl = normalizeCustomBaseUrl(baseUrl)
+        if (canon.isEmpty() || cleanUrl.isEmpty()) return config
+        val cleanModel = model.trim().ifEmpty { "default-model" }
+        val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+
+        val updatedCustom = config.customProviders.toMutableMap()
+        updatedCustom[canon] = CustomProviderEntry(
+            name = canon,
+            baseUrl = cleanUrl,
+            apiKey = cleanKey,
+            model = cleanModel
+        )
+        return selectProviderModel(config.copy(customProviders = updatedCustom), canon, cleanModel)
+    }
+
+    fun removeCustomProvider(
+        config: StoredLontarConfig,
+        providerId: String
+    ): StoredLontarConfig {
+        val canon = canonicalProviderName(providerId)
+        val updatedCustom = config.customProviders.toMutableMap()
+        if (updatedCustom.remove(canon) == null) return config
+        val nextDefault = if (config.defaultProvider == canon) {
+            config.providers.keys.firstOrNull { config.resolveCredentials(it) != null }
+                ?: updatedCustom.keys.firstOrNull()
+                ?: "groq"
+        } else {
+            config.defaultProvider
+        }
+        return config.copy(defaultProvider = nextDefault, customProviders = updatedCustom)
+    }
 }

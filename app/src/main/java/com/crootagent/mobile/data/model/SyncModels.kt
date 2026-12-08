@@ -35,9 +35,11 @@ data class SyncPayloadV1(
 
 data class ChatAttachment(
     val id: String = java.util.UUID.randomUUID().toString(),
-    val kind: String, // "text", "docx", "pdf", "image"
+    val kind: String, // "text", "docx", "pdf", "image", "audio", "video"
     val name: String,
     val sizeBytes: Long = 0L,
+    val durationMs: Long = 0L,
+    val audioFormat: String? = null,
     val textContent: String? = null,
     val mimeType: String? = null,
     val base64Data: String? = null
@@ -45,6 +47,8 @@ data class ChatAttachment(
     fun estimatedTokens(): Int {
         return when (kind) {
             "image" -> 256
+            "audio" -> 512
+            "video" -> 1024
             else -> ((textContent?.length ?: 0) + 3) / 4
         }
     }
@@ -54,8 +58,15 @@ data class ChatSession(
     val id: String = java.util.UUID.randomUUID().toString(),
     val title: String = "Sesi Baru",
     val providerId: String = "",
+    val isPinned: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList()
+)
+
+data class TokenUsageSummary(
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val totalTokens: Int = 0
 )
 
 data class StoredLontarConfig(
@@ -89,6 +100,16 @@ data class StoredLontarConfig(
         if (entry != null && !entry.model.isNullOrBlank()) return entry.model
         return DEFAULT_MODELS[defaultProvider] ?: "default-model"
     }
+
+    fun resolveEndpointUrl(providerId: String = defaultProvider): String {
+        val custom = customProviders[providerId]
+        if (custom != null && custom.baseUrl.isNotBlank()) return custom.baseUrl
+        val entry = providers[providerId]
+        if (entry != null && !entry.baseUrl.isNullOrBlank()) return entry.baseUrl
+        return DEFAULT_URLS[providerId] ?: ""
+    }
+
+    fun activeEndpointUrl(): String = resolveEndpointUrl(defaultProvider)
 
     fun resolveCredentials(providerId: String = defaultProvider): Triple<String, String, String>? {
         val custom = customProviders[providerId]
