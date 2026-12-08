@@ -158,6 +158,17 @@
                     android:textColor="@color/on_primary_ink"
                     android:textStyle="bold"
                     app:cornerRadius="26dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSetupManualConfig"
+                    style="@style/Widget.Material3.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="10dp"
+                    android:text="Atur API Key / Endpoint Manual"
+                    android:textColor="@color/primary"
+                    app:cornerRadius="24dp"
+                    app:strokeColor="@color/border" />
             </LinearLayout>
 
             <TextView
@@ -177,7 +188,7 @@
         android:id="@+id/drawerLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="visible">
+        android:visibility="invisible">
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/chatWorkspaceRoot"
@@ -351,6 +362,23 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
+
+            <!-- Floating Jump-to-Bottom Button -->
+            <ImageButton
+                android:id="@+id/fabScrollBottom"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginBottom="12dp"
+                android:background="@drawable/bg_model_pill"
+                android:contentDescription="Ke pesan terbaru"
+                android:elevation="6dp"
+                android:padding="9dp"
+                android:src="@drawable/ic_chevron_down"
+                android:visibility="gone"
+                app:layout_constraintBottom_toTopOf="@id/attachmentScroll"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:tint="@color/primary" />
 
             <!-- Attachment Preview Cards -->
             <HorizontalScrollView

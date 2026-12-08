@@ -89,6 +89,17 @@
         android:clipToPadding="false"
         android:paddingBottom="6dp" />
 
+    <TextView
+        android:id="@+id/tvNoModelMatch"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingVertical="24dp"
+        android:text="Tidak ada model yang cocok dengan pencarian."
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
     <View
         android:layout_width="44dp"
         android:layout_height="4dp"

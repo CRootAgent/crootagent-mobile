@@ -13,6 +13,7 @@ data class ChatMessage(
     val completionTokens: Int = 0,
     val totalTokens: Int = 0,
     val isTokenEstimated: Boolean = false,
+    val durationMs: Long = 0L,
     val attachmentNames: List<String> = emptyList(),
     val timestamp: Long = System.currentTimeMillis(),
     val isUiNotice: Boolean = false,

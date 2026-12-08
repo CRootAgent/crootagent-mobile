@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -28,6 +29,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -38,9 +40,13 @@ import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.crootagent.mobile.data.attachments.AndroidAttachmentReader
 import com.crootagent.mobile.data.attachments.AttachmentExtractor
 import com.crootagent.mobile.data.i18n.LontarI18n
@@ -84,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private var currentThemedContext: Context? = null
     private var lastConfiguredState: Boolean? = null
     private var lastWelcomeEmptyState: Boolean? = null
+    private var pendingCameraFile: File? = null
+    private var isRestoringDraft: Boolean = false
     private val calmInterpolator = PathInterpolator(0.22f, 1f, 0.36f, 1f)
     private var hideNoticeRunnable: Runnable? = null
 
@@ -155,9 +163,13 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.TakePicture()
     ) { success: Boolean ->
         val uri = pendingCameraUri
+        val fileToClean = pendingCameraFile
         pendingCameraUri = null
+        pendingCameraFile = null
         if (success && uri != null) {
-            handlePickedUris(listOf(uri))
+            handlePickedUris(listOf(uri), cleanupFile = fileToClean)
+        } else {
+            runCatching { fileToClean?.delete() }
         }
     }
 
@@ -165,6 +177,18 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (binding.drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                    binding.drawerLayout.closeDrawer(GravityCompat.START)
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
 
         viewModel.syncSystemLanguage(LontarI18n.resolveSystemLanguage(resources.configuration))
         setupWindowInsetsForIme()
@@ -235,12 +259,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnSend.iconTint = ColorStateList.valueOf(onPrimaryInk)
 
         binding.sidebarDrawer.setBackgroundColor(bgCard)
+        binding.btnCloseSidebar.imageTintList = ColorStateList.valueOf(textPrimary)
         binding.btnNewSession.backgroundTintList = ColorStateList.valueOf(primary)
         binding.btnNewSession.setTextColor(onPrimaryInk)
         binding.btnSidebarImport.backgroundTintList = ColorStateList.valueOf(primaryContainer)
         binding.btnSidebarImport.setTextColor(onPrimaryContainer)
         binding.btnSidebarSettings.setTextColor(textPrimary)
         binding.tvComposerTelemetry.setTextColor(textSecondary)
+        binding.fabScrollBottom.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_model_pill)
+        binding.fabScrollBottom.imageTintList = ColorStateList.valueOf(primary)
 
         binding.setupOnboardingScroll.setBackgroundColor(bgDark)
         binding.tvSetupHeadline.setTextColor(textPrimary)
@@ -250,6 +277,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnSetupPickFile.setTextColor(onPrimaryContainer)
         binding.btnSetupActivate.backgroundTintList = ColorStateList.valueOf(primary)
         binding.btnSetupActivate.setTextColor(onPrimaryInk)
+        binding.btnSetupManualConfig.setTextColor(primary)
         binding.etSetupBundle.background = ContextCompat.getDrawable(themedCtx, R.drawable.bg_search_bar)
         binding.etSetupBundle.setTextColor(textPrimary)
         binding.etSetupBundle.setHintTextColor(textSecondary)
@@ -264,6 +292,7 @@ class MainActivity : AppCompatActivity() {
 
         chatAdapter.applyPalette(themedCtx, isNight)
         sessionAdapter.applyPalette(themedCtx)
+        viewModel.attachments.value?.let { if (it.isNotEmpty()) renderAttachmentStrip(it) }
     }
 
     private fun setupWindowInsetsForIme() {
@@ -280,11 +309,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupAdaptersAndRecyclerViews() {
-        chatAdapter = ChatAdapter { msg ->
-            copyToClipboard("Lontar Message", msg.content)
-            val lang = viewModel.language.value ?: "id"
-            showFloatingNotice(LontarI18n.tr(lang, "copied"))
-        }
+        chatAdapter = ChatAdapter(
+            onCopyMessage = { msg ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                copyToClipboard("Lontar Message", msg.content)
+                val lang = viewModel.language.value ?: "id"
+                showFloatingNotice(LontarI18n.tr(lang, "copied"))
+            },
+            onEditMessage = { msg ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                val restored = viewModel.prepareEditUserMessage(msg.id)
+                if (restored != null) {
+                    isRestoringDraft = true
+                    binding.etPrompt.setText(restored)
+                    binding.etPrompt.setSelection(restored.length)
+                    isRestoringDraft = false
+                    binding.etPrompt.requestFocus()
+                }
+            },
+            onRegenerateMessage = { msg ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                viewModel.regenerateAssistantMessage(msg.id)
+            },
+            onDeleteMessage = { msg ->
+                binding.rvMessages.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                viewModel.deleteMessage(msg.id)
+            }
+        )
 
         val layoutManager = LinearLayoutManager(this).apply {
             stackFromEnd = true
@@ -293,6 +344,13 @@ class MainActivity : AppCompatActivity() {
         binding.rvMessages.adapter = chatAdapter
         binding.rvMessages.setItemViewCacheSize(20)
         (binding.rvMessages.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        binding.rvMessages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                val atBottom = !recyclerView.canScrollVertically(1)
+                val hasItems = chatAdapter.itemCount > 0
+                binding.fabScrollBottom.visibility = if (!atBottom && hasItems) View.VISIBLE else View.GONE
+            }
+        })
 
         var previousHeight = 0
         binding.rvMessages.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
@@ -429,23 +487,34 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnSetupPickFile.setOnClickListener {
             activeImportEditBox = binding.etSetupBundle
-            launchFilePickerWithPermission {
-                openBundleDocument.launch(arrayOf("*/*"))
-            }
+            openBundleDocument.launch(arrayOf("*/*"))
         }
         binding.btnSetupActivate.setOnClickListener {
             val bundle = binding.etSetupBundle.text?.toString().orEmpty()
             val pin = binding.etSetupPin.text?.toString().orEmpty()
             val replace = binding.cbSetupReplace.isChecked
-            viewModel.importBundle(bundle, pin, replace)
-                .onSuccess {
+            binding.btnSetupActivate.isEnabled = false
+            binding.btnSetupActivate.text = "Mendekripsi..."
+            viewModel.importBundleAsync(bundle, pin, replace) { res ->
+                binding.btnSetupActivate.isEnabled = true
+                binding.btnSetupActivate.text = "Aktifkan & Buka Chat"
+                res.onSuccess {
                     binding.etSetupPin.text?.clear()
                     hideKeyboard(binding.etSetupPin)
+                    binding.btnSetupActivate.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     showFloatingNotice("Paket kunci berhasil diaktifkan.")
-                }
-                .onFailure { err ->
+                }.onFailure { err ->
                     showFloatingNotice(err.message ?: "Gagal impor paket.", isError = true)
                 }
+            }
+        }
+        binding.btnSetupManualConfig.setOnClickListener {
+            showEndpointsSheet()
+        }
+        binding.fabScrollBottom.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            scrollToLatestMessage()
+            binding.fabScrollBottom.visibility = View.GONE
         }
 
         binding.btnOpenSidebar.setOnClickListener {
@@ -474,6 +543,12 @@ class MainActivity : AppCompatActivity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 updateComposerTelemetry()
+                if (!isRestoringDraft) {
+                    val sid = viewModel.activeSessionId.value.orEmpty()
+                    if (sid.isNotBlank()) {
+                        viewModel.updateSessionDraft(sid, s?.toString().orEmpty())
+                    }
+                }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -486,6 +561,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         binding.btnSend.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             if (viewModel.isLoading.value == true) {
                 viewModel.stopGeneration()
             } else {
@@ -519,8 +595,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.activeSessionId.observe(this) { sid ->
+            lastMessageCount = 0
+            chatAdapter.resetAnimationState()
             sessionAdapter.setActiveSessionId(sid)
             updateWelcomeGreeting()
+            val savedDraft = viewModel.currentSessionDraft()
+            if (binding.etPrompt.text?.toString().orEmpty() != savedDraft) {
+                isRestoringDraft = true
+                binding.etPrompt.setText(savedDraft)
+                binding.etPrompt.setSelection(savedDraft.length)
+                isRestoringDraft = false
+            }
+            binding.fabScrollBottom.visibility = View.GONE
         }
 
         viewModel.activeModel.observe(this) { updateTopbarModelPill() }
@@ -547,8 +633,17 @@ class MainActivity : AppCompatActivity() {
             updateComposerTelemetry()
         }
 
+        viewModel.isInitialized.observe(this) { initialized ->
+            if (initialized == true) {
+                val ready = viewModel.isConfigured.value == true
+                animateConfiguredTransition(ready)
+            }
+        }
+
         viewModel.isConfigured.observe(this) { ready ->
-            animateConfiguredTransition(ready)
+            if (viewModel.isInitialized.value == true) {
+                animateConfiguredTransition(ready)
+            }
             binding.etPrompt.isEnabled = ready
             binding.btnAttachFile.isEnabled = ready
             val lang = viewModel.language.value ?: "id"
@@ -823,18 +918,29 @@ class MainActivity : AppCompatActivity() {
         binding.tvComposerTelemetry.text = parts.joinToString(" · ")
     }
 
-    private fun handlePickedUris(uris: List<Uri>) {
+    private fun handlePickedUris(uris: List<Uri>, cleanupFile: File? = null) {
         if (uris.isEmpty()) return
-        val parsed = mutableListOf<ChatAttachment>()
-        for (uri in uris) {
-            try {
-                parsed.addAll(AndroidAttachmentReader.readUriAsAttachments(contentResolver, uri))
-            } catch (e: Exception) {
-                showFloatingNotice(e.message ?: "Gagal membaca lampiran.", isError = true)
+        lifecycleScope.launch {
+            val errors = mutableListOf<String>()
+            val parsed = withContext(Dispatchers.IO) {
+                val list = mutableListOf<ChatAttachment>()
+                try {
+                    for (uri in uris) {
+                        try {
+                            list.addAll(AndroidAttachmentReader.readUriAsAttachments(contentResolver, uri))
+                        } catch (e: Exception) {
+                            errors.add(e.message ?: "Gagal membaca lampiran.")
+                        }
+                    }
+                } finally {
+                    runCatching { cleanupFile?.delete() }
+                }
+                list
             }
-        }
-        if (parsed.isNotEmpty()) {
-            viewModel.addAttachments(parsed)
+            errors.forEach { msg -> showFloatingNotice(msg, isError = true) }
+            if (parsed.isNotEmpty()) {
+                viewModel.addAttachments(parsed)
+            }
         }
     }
 
@@ -1168,48 +1274,17 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.optionGallery).setOnClickListener {
             sheet.dismiss()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                runWithMultiplePermissions(
-                    arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO),
-                    "Izin Akses Galeri Foto & Video",
-                    "Diperlukan izin membaca foto/video agar Lontar dapat membuka media yang Anda pilih dari galeri."
-                ) {
-                    pickGalleryMedia.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                    )
-                }
-            } else {
-                runWithRuntimePermission(
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    "Izin Akses Galeri Foto & Video",
-                    "Diperlukan izin membaca media agar Lontar dapat membuka foto dan video dari galeri."
-                ) {
-                    pickGalleryMedia.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
-                    )
-                }
-            }
+            pickGalleryMedia.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+            )
         }
         view.findViewById<View>(R.id.optionAudio).setOnClickListener {
             sheet.dismiss()
-            val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                Manifest.permission.READ_MEDIA_AUDIO
-            } else {
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            }
-            runWithRuntimePermission(
-                audioPerm,
-                "Izin Akses Audio",
-                "Diperlukan izin membaca audio agar Anda dapat melampirkan rekaman atau berkas suara."
-            ) {
-                openAttachmentDocument.launch(arrayOf("audio/*"))
-            }
+            openAttachmentDocument.launch(arrayOf("audio/*"))
         }
         view.findViewById<View>(R.id.optionFile).setOnClickListener {
             sheet.dismiss()
-            launchFilePickerWithPermission {
-                openAttachmentDocument.launch(arrayOf("*/*"))
-            }
+            openAttachmentDocument.launch(arrayOf("*/*"))
         }
 
         sheet.show()
@@ -1220,6 +1295,7 @@ class MainActivity : AppCompatActivity() {
             val dir = File(cacheDir, "camera").apply { mkdirs() }
             val file = File(dir, "lontar_cam_${System.currentTimeMillis()}.jpg")
             val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+            pendingCameraFile = file
             pendingCameraUri = uri
             takeCameraPhoto.launch(uri)
         } catch (e: Exception) {
@@ -1459,23 +1535,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnPick.setOnClickListener {
-            launchFilePickerWithPermission {
-                openBundleDocument.launch(arrayOf("*/*"))
-            }
+            openBundleDocument.launch(arrayOf("*/*"))
         }
         btnConfirm.setOnClickListener {
             val bundle = etBundle.text?.toString().orEmpty()
             val pin = etPin.text?.toString().orEmpty()
             val replace = cbReplace.isChecked
-            viewModel.importBundle(bundle, pin, replace)
-                .onSuccess {
+            btnConfirm.isEnabled = false
+            btnConfirm.text = "Mendekripsi..."
+            viewModel.importBundleAsync(bundle, pin, replace) { res ->
+                btnConfirm.isEnabled = true
+                btnConfirm.text = "Dekripsi & Simpan"
+                res.onSuccess {
                     hideKeyboard(etPin)
                     sheet.dismiss()
                     showFloatingNotice("Paket kunci aktif.")
-                }
-                .onFailure { err ->
+                }.onFailure { err ->
                     showFloatingNotice(err.message ?: "Gagal impor paket.", isError = true)
                 }
+            }
         }
         sheet.setOnDismissListener { activeImportEditBox = null }
         sheet.show()
@@ -1535,6 +1613,9 @@ class MainActivity : AppCompatActivity() {
         val etSearch = view.findViewById<EditText>(R.id.etSearchModel)
         val chipGroup = view.findViewById<ChipGroup>(R.id.chipGroupProviders)
         val rv = view.findViewById<RecyclerView>(R.id.rvModelChoices)
+        val tvNoModelMatch = view.findViewById<TextView>(R.id.tvNoModelMatch)
+        val activeLangCode = viewModel.language.value ?: "id"
+        tvNoModelMatch.text = LontarI18n.tr(activeLangCode, "no_models_found")
 
         val chipStates = arrayOf(
             intArrayOf(android.R.attr.state_checked),
@@ -1586,6 +1667,9 @@ class MainActivity : AppCompatActivity() {
                 matchesChip && matchesQuery
             }
             adapter.submitChoices(filtered)
+            val empty = filtered.isEmpty()
+            rv.visibility = if (empty) View.GONE else View.VISIBLE
+            tvNoModelMatch.visibility = if (empty) View.VISIBLE else View.GONE
         }
 
         fun rebuildChips() {
@@ -1624,9 +1708,14 @@ class MainActivity : AppCompatActivity() {
 
         btnRefresh.setOnClickListener {
             val latestCfg = viewModel.storedConfig.value ?: initialCfg
+            val targetProvider = if (selectedFilter != "Semua" && selectedFilter != "Recent") {
+                selectedFilter
+            } else {
+                latestCfg.defaultProvider
+            }
             btnRefresh.isEnabled = false
             btnRefresh.text = "Memuat..."
-            viewModel.refreshModels(latestCfg.defaultProvider) { res ->
+            viewModel.refreshModels(targetProvider) { res ->
                 btnRefresh.isEnabled = true
                 btnRefresh.text = "Muat /models"
                 res.onSuccess { list ->
@@ -1634,7 +1723,7 @@ class MainActivity : AppCompatActivity() {
                     currentChoices = buildModelChoices(refreshedCfg)
                     rebuildChips()
                     applyFilter()
-                    showFloatingNotice("${list.size} model dimuat dari ${refreshedCfg.defaultProvider}.")
+                    showFloatingNotice("${list.size} model dimuat dari $targetProvider.")
                 }.onFailure { err ->
                     showFloatingNotice("Gagal muat /models: ${err.message}", isError = true)
                 }
@@ -1651,8 +1740,17 @@ class MainActivity : AppCompatActivity() {
         val activeModel = cfg.activeModelId()
         val list = mutableListOf<ModelChoiceUi>()
         val seen = mutableSetOf<String>()
+        val hiddenSet = cfg.hiddenModels.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+
+        fun isHidden(prov: String, model: String): Boolean {
+            if (prov.equals(activeProv, true) && model.equals(activeModel, true)) return false
+            val p = prov.lowercase()
+            val m = model.lowercase()
+            return hiddenSet.contains("$p::$m") || hiddenSet.contains("$p:$m") || hiddenSet.contains(m)
+        }
 
         fun addEntry(group: String, prov: String, model: String) {
+            if (isHidden(prov, model)) return
             val key = "$prov::${model.lowercase()}"
             if (seen.add(key)) {
                 val isCur = prov.equals(activeProv, true) && model.equals(activeModel, true)

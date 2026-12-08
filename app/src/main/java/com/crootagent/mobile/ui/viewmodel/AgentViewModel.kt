@@ -57,6 +57,9 @@ class AgentViewModel(
     private val _isConfigured = MutableLiveData(false)
     val isConfigured: LiveData<Boolean> = _isConfigured
 
+    private val _isInitialized = MutableLiveData(!asyncInit)
+    val isInitialized: LiveData<Boolean> = _isInitialized
+
     private val _activeModel = MutableLiveData("Terkunci")
     val activeModel: LiveData<String> = _activeModel
 
@@ -93,6 +96,7 @@ class AgentViewModel(
                 withContext(Dispatchers.Main) {
                     applySessionSnapshot(loadedSessions, loadedConfig)
                     applyLoadedConfig(loadedConfig)
+                    _isInitialized.value = true
                 }
             }
         } else {
@@ -248,6 +252,34 @@ class AgentViewModel(
         }
     }
 
+    fun importBundleAsync(
+        bundleText: String,
+        pin: String,
+        replaceAll: Boolean,
+        onResult: (Result<StoredLontarConfig>) -> Unit
+    ) {
+        val prevCfg = _storedConfig.value
+        val langSnapshot = lastSystemLanguage
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    val payload = SyncBundleCodec.decrypt(bundleText, pin)
+                    val merged = SyncBundleCodec.toStoredConfig(prevCfg, payload, replaceAll)
+                        .copy(language = langSnapshot)
+                    if (!merged.hasAnyConfiguredProvider()) {
+                        throw IllegalArgumentException("Paket impor tidak memiliki API key maupun endpoint aktif.")
+                    }
+                    storage.save(merged)
+                    Result.success(merged)
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            result.onSuccess { applyLoadedConfig(it) }
+            onResult(result)
+        }
+    }
+
     fun selectProviderModel(providerId: String, modelId: String) {
         val current = _storedConfig.value ?: return
         val updated = SyncBundleCodec.selectProviderModel(current, providerId, modelId)
@@ -366,7 +398,7 @@ class AgentViewModel(
         timerJob?.cancel()
     }
 
-    fun sendMessage(prompt: String) {
+    fun sendMessage(prompt: String, overrideHistory: List<ChatMessage>? = null) {
         if (_isLoading.value == true) return
         val trimmed = prompt.trim()
         val currentAttachments = _attachments.value.orEmpty()
@@ -401,7 +433,8 @@ class AgentViewModel(
         }
 
         val turnSessionId = _activeSessionId.value.orEmpty()
-        val preservedHistory = _messages.value.orEmpty().filterNot { it.model == "lontar-locked" }
+        updateSessionDraft(turnSessionId, "")
+        val preservedHistory = (overrideHistory ?: _messages.value.orEmpty()).filterNot { it.model == "lontar-locked" }
         val userMsg = ChatMessage(
             role = "user",
             content = userDisplay,
@@ -473,7 +506,12 @@ class AgentViewModel(
                     }
                 )
 
-                val finalMsg = response.copy(id = streamPlaceholderId, isStreaming = false)
+                val elapsedMs = (System.currentTimeMillis() - startedMs).coerceAtLeast(0L)
+                val finalMsg = response.copy(
+                    id = streamPlaceholderId,
+                    durationMs = elapsedMs,
+                    isStreaming = false
+                )
                 if (
                     finalMsg.failedOverFrom != null &&
                     !finalMsg.usedProviderId.isNullOrBlank() &&
@@ -530,6 +568,7 @@ class AgentViewModel(
             return
         }
 
+        val targetSessionId = _activeSessionId.value.orEmpty()
         _isLoading.value = true
         _statusText.value = "Meringkas sesi percakapan..."
         activeGenerationJob?.cancel()
@@ -551,7 +590,7 @@ class AgentViewModel(
                         storage.save(switched)
                         applyLoadedConfig(switched)
                     }
-                    setAndPersistMessages(res.messages)
+                    updateSessionMessages(targetSessionId, res.messages)
                     _noticeEvent.value =
                         "${res.compactedCount} pesan diringkas (${if (res.usedAi) "AI" else "lokal"})." to false
                 } else {
@@ -562,6 +601,63 @@ class AgentViewModel(
                 _isLoading.value = false
             }
         }
+    }
+
+    fun updateSessionDraft(sessionId: String, draft: String) {
+        if (sessionId.isBlank()) return
+        val all = _sessions.value.orEmpty()
+        val target = all.find { it.id == sessionId } ?: return
+        if (target.draftText == draft) return
+        val updated = all.map { if (it.id == sessionId) it.copy(draftText = draft) else it }
+        _sessions.value = updated
+        sessionStorage?.saveSessions(
+            SessionStateSnapshot(
+                activeSessionId = _activeSessionId.value.orEmpty(),
+                sessions = updated
+            )
+        )
+    }
+
+    fun currentSessionDraft(): String {
+        val sid = _activeSessionId.value.orEmpty()
+        return _sessions.value.orEmpty().find { it.id == sid }?.draftText.orEmpty()
+    }
+
+    fun deleteMessage(messageId: String) {
+        if (_isLoading.value == true) return
+        val filtered = _messages.value.orEmpty().filterNot { it.id == messageId }
+        setAndPersistMessages(filtered)
+    }
+
+    fun prepareEditUserMessage(messageId: String): String? {
+        if (_isLoading.value == true) return null
+        val list = _messages.value.orEmpty()
+        val idx = list.indexOfFirst { it.id == messageId }
+        if (idx < 0) return null
+        val cleanText = list[idx].content.substringBefore("\n\n[Lampiran:").trim()
+        setAndPersistMessages(list.take(idx))
+        updateSessionDraft(_activeSessionId.value.orEmpty(), cleanText)
+        return cleanText
+    }
+
+    fun regenerateAssistantMessage(messageId: String) {
+        if (_isLoading.value == true) return
+        val list = _messages.value.orEmpty()
+        val idx = list.indexOfFirst { it.id == messageId }
+        if (idx < 0) return
+        var userIdx = -1
+        for (i in idx - 1 downTo 0) {
+            if (list[i].role.equals("user", ignoreCase = true)) {
+                userIdx = i
+                break
+            }
+        }
+        if (userIdx < 0) {
+            _noticeEvent.value = "Tidak ditemukan pesan pengguna untuk diulang." to false
+            return
+        }
+        val cleanPrompt = list[userIdx].content.substringBefore("\n\n[Lampiran:").trim().ifEmpty { "Lanjutkan." }
+        sendMessage(cleanPrompt, overrideHistory = list.take(userIdx))
     }
 
     fun createNewSession() {

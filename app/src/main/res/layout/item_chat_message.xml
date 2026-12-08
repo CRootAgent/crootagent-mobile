@@ -113,6 +113,21 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/btnPrimaryMessageAction"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="28dp"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="Ulangi"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/btnCopyMessage"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -125,6 +140,21 @@
                 android:textColor="@color/accent_cyan_light"
                 android:textSize="11sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/btnDeleteMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:maxLines="1"
+                android:minHeight="28dp"
+                android:paddingHorizontal="6dp"
+                android:singleLine="true"
+                android:text="×"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/tvTimestamp"

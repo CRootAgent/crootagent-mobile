@@ -246,4 +246,52 @@ class AgentViewModelTest {
         assertEquals(firstSessionId, vm.sessions.value?.first()?.id)
         assertTrue(vm.sessions.value?.first()?.isPinned == true)
     }
+
+    @Test
+    fun customProviderEditPreservesKeyAndEditDeleteDraftWork() = runTest(testDispatcher) {
+        val fakeClient = okhttp3.OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Balasan ok\"}}]}\n\ndata: [DONE]\n\n"
+                okhttp3.Response.Builder()
+                    .request(req)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(sse.toResponseBody("text/event-stream".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val vm = AgentViewModel(AgentRepository(testDispatcher, fakeClient), storage)
+        vm.upsertCustomProvider("myapi", "https://api.example.com/v1", "secret-123", "model-a")
+        // Editing URL/model without re-entering API key must preserve existing key
+        vm.upsertCustomProvider("myapi", "https://api.example.com/v2", null, "model-b")
+        val savedCustom = storage.load()?.customProviders?.get("myapi")
+        assertEquals("secret-123", savedCustom?.apiKey)
+        assertEquals("https://api.example.com/v2", savedCustom?.baseUrl)
+        assertEquals("model-b", savedCustom?.model)
+
+        // Per-session draft isolation
+        val s1 = vm.activeSessionId.value.orEmpty()
+        vm.updateSessionDraft(s1, "Draft Sesi 1")
+        vm.createNewSession()
+        assertEquals("", vm.currentSessionDraft())
+        vm.switchSession(s1)
+        assertEquals("Draft Sesi 1", vm.currentSessionDraft())
+
+        // Send -> Delete -> Edit flow
+        vm.sendMessage("Pertanyaan awal")
+        advanceUntilIdle()
+        assertEquals(2, vm.messages.value?.size)
+        val userMsgId = vm.messages.value!!.first().id
+        val assistantMsgId = vm.messages.value!!.last().id
+
+        vm.deleteMessage(assistantMsgId)
+        assertEquals(1, vm.messages.value?.size)
+
+        val restored = vm.prepareEditUserMessage(userMsgId)
+        assertEquals("Pertanyaan awal", restored)
+        assertEquals(0, vm.messages.value?.size)
+    }
 }

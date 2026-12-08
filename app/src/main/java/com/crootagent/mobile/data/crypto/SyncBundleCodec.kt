@@ -207,6 +207,16 @@ object SyncBundleCodec {
             mergedSynced[canon] = (existingModels + models).distinct()
         }
 
+        val payloadHiddenKeys = payload.hiddenModels.mapNotNull { entry ->
+            val pid = canonicalProviderName(entry.providerId)
+            val mid = entry.modelId.trim()
+            if (pid.isEmpty() || mid.isEmpty()) null else "$pid::$mid"
+        }
+        val mergedHidden = (base.hiddenModels + payloadHiddenKeys)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
         val draft = StoredLontarConfig(
             defaultProvider = base.defaultProvider,
             providers = mergedProviders,
@@ -214,6 +224,7 @@ object SyncBundleCodec {
             exaApiKey = payload.exaApiKey?.trim()?.takeIf { it.isNotEmpty() } ?: base.exaApiKey,
             recentModels = dedupRecent.take(8),
             syncedModels = mergedSynced,
+            hiddenModels = mergedHidden,
             lastSyncSource = payload.source,
             language = base.language,
             mode = base.mode,
@@ -304,7 +315,15 @@ object SyncBundleCodec {
             apiKey = if (apiKey != null) cleanKey else prev.apiKey,
             model = cleanModel ?: prev.model
         )
-        return config.copy(providers = updatedProviders)
+        val updatedCfg = config.copy(providers = updatedProviders)
+        return if (!config.hasAnyConfiguredProvider() && updatedCfg.hasAnyConfiguredProvider()) {
+            val resolvedModel = updatedCfg.providers[canon]?.model?.takeIf { it.isNotBlank() }
+                ?: StoredLontarConfig.DEFAULT_MODELS[canon]
+                ?: "default-model"
+            selectProviderModel(updatedCfg, canon, resolvedModel)
+        } else {
+            updatedCfg
+        }
     }
 
     fun upsertCustomProvider(
@@ -319,12 +338,13 @@ object SyncBundleCodec {
         if (canon.isEmpty() || cleanUrl.isEmpty()) return config
         val cleanModel = model.trim().ifEmpty { "default-model" }
         val cleanKey = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        val existingKey = config.customProviders[canon]?.apiKey
 
         val updatedCustom = config.customProviders.toMutableMap()
         updatedCustom[canon] = CustomProviderEntry(
             name = canon,
             baseUrl = cleanUrl,
-            apiKey = cleanKey,
+            apiKey = if (apiKey != null) cleanKey else existingKey,
             model = cleanModel
         )
         return selectProviderModel(config.copy(customProviders = updatedCustom), canon, cleanModel)

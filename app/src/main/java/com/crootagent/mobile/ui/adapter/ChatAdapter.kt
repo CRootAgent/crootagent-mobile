@@ -21,8 +21,15 @@ import java.util.Date
 import java.util.Locale
 
 class ChatAdapter(
-    private val onCopyMessage: (ChatMessage) -> Unit = {}
+    private val onCopyMessage: (ChatMessage) -> Unit = {},
+    private val onEditMessage: (ChatMessage) -> Unit = {},
+    private val onRegenerateMessage: (ChatMessage) -> Unit = {},
+    private val onDeleteMessage: (ChatMessage) -> Unit = {}
 ) : ListAdapter<ChatMessage, ChatAdapter.ChatViewHolder>(DiffCallback) {
+
+    fun resetAnimationState() {
+        lastAnimatedPosition = -1
+    }
 
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private var languageCode: String = "id"
@@ -161,18 +168,12 @@ class ChatAdapter(
 
             binding.tvTimestamp.text = timeFormat.format(Date(message.timestamp))
             binding.btnCopyMessage.text = LontarI18n.tr(languageCode, "btn_copy")
-            if (!isUser && message.totalTokens > 0) {
-                val estPrefix = if (message.isTokenEstimated) "~" else ""
-                binding.tvTokenUsage.visibility = View.VISIBLE
-                binding.tvTokenUsage.text =
-                    "${estPrefix}${message.totalTokens} tok (↑${message.promptTokens} ↓${message.completionTokens})"
-            } else {
-                binding.tvTokenUsage.visibility = View.GONE
-            }
-            binding.bubbleContainer.setOnLongClickListener {
-                onCopyMessage(message)
-                true
-            }
+            binding.btnPrimaryMessageAction.setTextColor(
+                if (isUser) cachedOnPrimaryInk else cachedTextSecondary
+            )
+            binding.btnDeleteMessage.setTextColor(
+                if (isUser) cachedOnPrimaryInk else cachedTextSecondary
+            )
             bindStreamUpdate(message)
         }
 
@@ -188,6 +189,25 @@ class ChatAdapter(
                 } else {
                     binding.tvFailoverBadge.visibility = View.GONE
                 }
+                val durPart = if (message.durationMs > 0L) {
+                    val secs = message.durationMs / 1000.0
+                    String.format(Locale.US, "%.1fs", secs)
+                } else {
+                    ""
+                }
+                if (message.totalTokens > 0) {
+                    val estPrefix = if (message.isTokenEstimated) "~" else ""
+                    val tokStr = "${estPrefix}${message.totalTokens} tok (↑${message.promptTokens} ↓${message.completionTokens})"
+                    binding.tvTokenUsage.visibility = View.VISIBLE
+                    binding.tvTokenUsage.text = if (durPart.isNotEmpty()) "$tokStr · $durPart" else tokStr
+                } else if (durPart.isNotEmpty()) {
+                    binding.tvTokenUsage.visibility = View.VISIBLE
+                    binding.tvTokenUsage.text = durPart
+                } else {
+                    binding.tvTokenUsage.visibility = View.GONE
+                }
+            } else {
+                binding.tvTokenUsage.visibility = View.GONE
             }
 
             if (!isUser && message.thinking.isNotBlank()) {
@@ -218,7 +238,27 @@ class ChatAdapter(
                 isUser || message.isStreaming -> message.content
                 else -> MarkdownSpannableFormatter.format(message.content, false, cachedIsNight)
             }
+            binding.bubbleContainer.setOnLongClickListener {
+                onCopyMessage(message)
+                true
+            }
             binding.btnCopyMessage.setOnClickListener { onCopyMessage(message) }
+            if (message.isStreaming || message.model == "lontar-locked") {
+                binding.btnPrimaryMessageAction.visibility = View.GONE
+                binding.btnDeleteMessage.visibility = View.GONE
+            } else {
+                binding.btnPrimaryMessageAction.visibility = View.VISIBLE
+                binding.btnPrimaryMessageAction.text = if (isUser) {
+                    LontarI18n.tr(languageCode, "btn_edit")
+                } else {
+                    LontarI18n.tr(languageCode, "btn_regenerate")
+                }
+                binding.btnPrimaryMessageAction.setOnClickListener {
+                    if (isUser) onEditMessage(message) else onRegenerateMessage(message)
+                }
+                binding.btnDeleteMessage.visibility = View.VISIBLE
+                binding.btnDeleteMessage.setOnClickListener { onDeleteMessage(message) }
+            }
         }
     }
 

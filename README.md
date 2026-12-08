@@ -13,7 +13,7 @@ Klien Android native (Kotlin MVVM) untuk ekosistem **Lontar** (`crootagent-mobil
 
 ```bash
 ./gradlew test assembleDebug
-# Menghasilkan app/build/outputs/apk/debug/lontar-v3.1.apk
+# Menghasilkan app/build/outputs/apk/debug/lontar-v3.2.apk
 ```
 
 Dilisensikan di bawah **GNU General Public License v3.0 (GPL-3.0)**, **Ahmad Zakky Nurfauzan** (NPM: **714250028**) & **Izat Ibrahimovic Irawan** (NPM: **714250024**), D4TI ULBI Bandung.

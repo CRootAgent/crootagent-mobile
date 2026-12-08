@@ -75,6 +75,30 @@ jobs:
           git tag -f "${{ steps.version.outputs.tag }}"
           git push -f origin "${{ steps.version.outputs.tag }}" || true
 
+      - name: Build Release Notes from CHANGELOG
+        run: |
+          VER="${{ steps.version.outputs.ver }}"
+          TAG="${{ steps.version.outputs.tag }}"
+          BASE_TAG=$(echo "$TAG" | sed -E 's/^(v[0-9]+\.[0-9]+).*/\1/')
+          NOTES=$(awk -v tag="$BASE_TAG" '
+            $0 ~ "^## " tag "($| )" { in_sec=1; next }
+            /^## / && in_sec { exit }
+            in_sec { print }
+          ' CHANGELOG.md 2>/dev/null || true)
+          if [ -z "$NOTES" ]; then
+            NOTES="- Pembaruan rilis ${TAG}."
+          fi
+          {
+            printf '## Lontar Mobile %s\n\n' "$TAG"
+            printf 'Klien native Android untuk ekosistem Lontar (CRootAgent) oleh Ahmad Zakky Nurfauzan (NPM: 714250028) & Izat Ibrahimovic Irawan (NPM: 714250024), D4TI ULBI Bandung.\n\n'
+            printf '### Patch Notes (%s)\n\n%s\n\n' "$BASE_TAG" "$NOTES"
+            printf '### Aset Rilis\n'
+            printf -- '- `lontar-v%s.apk`: APK siap pasang langsung di perangkat Android.\n' "$VER"
+            printf -- '- `lontar-v%s-unsigned.apk`: APK build rilis untuk penandatanganan keystore.\n' "$VER"
+            printf -- '- Berkas `.sha256`: Checksum verifikasi integritas APK.\n'
+          } > release-notes.md
+          cat release-notes.md
+
       - name: Publish GitHub Release with APK Assets
         if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && github.event_name == 'push')
         uses: softprops/action-gh-release@v2
@@ -84,20 +108,6 @@ jobs:
           draft: false
           prerelease: false
           files: release-assets/*
-          body: |
-            ## Lontar Mobile ${{ steps.version.outputs.tag }}
-
-            Klien native Android untuk ekosistem Lontar (CRootAgent) oleh Ahmad Zakky Nurfauzan (NPM: 714250028) & Izat Ibrahimovic Irawan (NPM: 714250024), D4TI ULBI Bandung.
-
-            ### Aset Rilis
-            - `lontar-v${{ steps.version.outputs.ver }}.apk`: APK siap pasang langsung di perangkat Android.
-            - `lontar-v${{ steps.version.outputs.ver }}-unsigned.apk`: APK build rilis untuk penandatanganan keystore.
-            - Berkas `.sha256`: Checksum verifikasi integritas APK.
-
-            ### Fitur Utama
-            - Material You dengan sinkronisasi tema terang/gelap sistem Android tanpa reload layar kosong.
-            - Setup awal impor paket terenkripsi `lontar1.` (AES-256-GCM) ke `EncryptedSharedPreferences`.
-            - Pilihan lampiran kamera, galeri, serta dokumen (`.docx`, PDF visual <=4 halaman, kode) dengan guard izin.
-            - Auto-failover antar provider impor (termasuk DeepSeek & endpoint kustom) & 12 bahasa antarmuka.
+          body_path: release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

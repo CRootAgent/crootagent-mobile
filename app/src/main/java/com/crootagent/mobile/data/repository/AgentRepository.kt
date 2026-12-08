@@ -447,16 +447,26 @@ class AgentRepository(
                 ?.firstOrNull()?.asJsonObject
                 ?.getAsJsonObject("content")
                 ?.getAsJsonArray("parts")
-            val combined = parts?.joinToString("\n") { it.asJsonObject.get("text")?.asString.orEmpty() }
-                ?.trim().orEmpty()
-            val (content, thinking) = splitThinkingAndContent(combined)
+            val textParts = mutableListOf<String>()
+            val thoughtParts = mutableListOf<String>()
+            parts?.forEach { elem ->
+                val obj = elem.asJsonObject
+                val t = obj.get("text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                if (t.isNotEmpty()) {
+                    val isThought = obj.get("thought")?.takeIf { !it.isJsonNull }?.asBoolean == true
+                    if (isThought) thoughtParts.add(t) else textParts.add(t)
+                }
+            }
+            val combinedText = textParts.joinToString("\n").trim()
+            val (content, inlineThink) = splitThinkingAndContent(combinedText)
+            val combinedThink = (thoughtParts + listOf(inlineThink)).filter { it.isNotBlank() }.joinToString("\n\n")
             val um = root.getAsJsonObject("usageMetadata")
             val pTok = um?.get("promptTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
             val cTok = um?.get("candidatesTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
             val tTok = um?.get("totalTokenCount")?.takeIf { !it.isJsonNull }?.asInt ?: 0
-            val finalContent = content.ifEmpty { combined }
+            val finalContent = content.ifEmpty { combinedText }
             val (fp, fc, est) = finalizeTokenUsage(pTok, cTok, tTok, fallbackPromptChars, finalContent)
-            ProviderReply(finalContent, thinking, fp, fc, fp + fc, est)
+            ProviderReply(finalContent, combinedThink, fp, fc, fp + fc, est)
         })
     }
 
@@ -641,6 +651,11 @@ class AgentRepository(
             addProperty("model", model)
             add("messages", msgs)
             addProperty("stream", true)
+            if (providerId != "ollama") {
+                add("stream_options", JsonObject().apply {
+                    addProperty("include_usage", true)
+                })
+            }
         }
 
         val builder = Request.Builder()
@@ -688,8 +703,19 @@ class AgentRepository(
         nonSseExtractor: (String) -> ProviderReply
     ): ProviderReply {
         val call = okHttpClient.newCall(request)
-        val response: Response = call.execute()
-        response.use { res ->
+        val cancelHandle = currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                call.cancel()
+            }
+        }
+        try {
+            val response: Response = try {
+                call.execute()
+            } catch (e: java.io.IOException) {
+                currentCoroutineContext().ensureActive()
+                throw e
+            }
+            response.use { res ->
             if (!res.isSuccessful) {
                 val errSnippet = runCatching { res.body?.string().orEmpty() }.getOrDefault("")
                     .replace(Regex("<[^>]+>"), " ")
@@ -772,6 +798,9 @@ class AgentRepository(
             }
 
             throw IllegalStateException("$providerLabel mengembalikan respons stream kosong.")
+        }
+        } finally {
+            cancelHandle?.dispose()
         }
     }
 

@@ -179,6 +179,12 @@ object AndroidAttachmentReader {
             ?: throw IllegalArgumentException("Gagal membuka PDF '$fileName'.")
         val result = mutableListOf<ChatAttachment>()
         pfd.use { descriptor ->
+            val statSize = descriptor.statSize
+            if (statSize > AttachmentExtractor.MAX_PDF_BYTES) {
+                throw IllegalArgumentException(
+                    "PDF '$fileName' terlalu besar (maksimal ${AttachmentExtractor.MAX_PDF_BYTES / (1024 * 1024)} MB)."
+                )
+            }
             val renderer = PdfRenderer(descriptor)
             renderer.use { pdf ->
                 val maxPages = min(pdf.pageCount, 4)

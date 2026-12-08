@@ -59,6 +59,7 @@ data class ChatSession(
     val title: String = "Sesi Baru",
     val providerId: String = "",
     val isPinned: Boolean = false,
+    val draftText: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
     val messages: List<ChatMessage> = emptyList()
 )
@@ -76,6 +77,7 @@ data class StoredLontarConfig(
     val exaApiKey: String? = null,
     val recentModels: List<RecentModelEntry> = emptyList(),
     val syncedModels: Map<String, List<String>> = emptyMap(),
+    val hiddenModels: List<String> = emptyList(),
     val lastSyncSource: String = "",
     val language: String = "id",
     val mode: String = "build",

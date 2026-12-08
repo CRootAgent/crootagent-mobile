@@ -249,7 +249,12 @@ object LontarI18n {
         "menu_pin" to "Pin sesi ke atas",
         "menu_unpin" to "Lepas pin sesi",
         "menu_rename" to "Ubah nama sesi",
-        "menu_delete" to "Hapus sesi"
+        "menu_delete" to "Hapus sesi",
+        "btn_edit" to "Edit",
+        "btn_regenerate" to "Ulangi",
+        "btn_delete" to "Hapus",
+        "btn_manual_setup" to "Atur API Key / Endpoint Manual",
+        "no_models_found" to "Tidak ada model yang cocok dengan pencarian."
     )
 
     private val EN_STRINGS = mapOf(
@@ -280,7 +285,12 @@ object LontarI18n {
         "menu_pin" to "Pin session",
         "menu_unpin" to "Unpin session",
         "menu_rename" to "Rename session",
-        "menu_delete" to "Delete session"
+        "menu_delete" to "Delete session",
+        "btn_edit" to "Edit",
+        "btn_regenerate" to "Retry",
+        "btn_delete" to "Delete",
+        "btn_manual_setup" to "Configure API Key / Endpoint Manually",
+        "no_models_found" to "No models match your search."
     )
 
     private val ZH_STRINGS = mapOf(
