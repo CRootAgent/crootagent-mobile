@@ -1,7 +1,6 @@
 package com.crootagent.mobile.ui.adapter
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.method.LinkMovementMethod
@@ -16,6 +15,7 @@ import android.widget.TableLayout
 import android.widget.TableRow
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -54,31 +54,34 @@ class ChatAdapter(
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount, PAYLOAD_STREAM)
     }
 
-    private var cachedIsNight: Boolean = true
-    private var cachedMaxWidthPx: Int = 0
+    private var cachedIsNight: Boolean = false
+    private var cachedUserMaxWidthPx: Int = 0
+    private var cachedAssistantWidthPx: Int = 0
     private var cachedPrimary: Int = 0
-    private var cachedOnPrimaryInk: Int = 0
     private var cachedTextPrimary: Int = 0
     private var cachedTextSecondary: Int = 0
-    private var cachedCardBg: Int = 0
-    private var cachedCardBorder: Int = 0
-    private var cachedInputBg: Int = 0
+    private var cachedControlBorder: Int = 0
     private var cachedAccentRust: Int = 0
+    private var cachedDisplayTypeface: Typeface? = null
+    private var cachedBodyTypeface: Typeface? = null
+    private var cachedMonoTypeface: Typeface? = null
     private var hasPalette: Boolean = false
     private var lastAnimatedPosition: Int = -1
-    private val calmInterpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    private val calmInterpolator = android.view.animation.PathInterpolator(0.23f, 1f, 0.32f, 1f)
 
     fun applyPalette(themedContext: Context, isNightMode: Boolean) {
         cachedIsNight = isNightMode
-        cachedMaxWidthPx = (themedContext.resources.displayMetrics.widthPixels * 0.82f).toInt()
+        val screenWidth = themedContext.resources.displayMetrics.widthPixels
+        cachedUserMaxWidthPx = (screenWidth * 0.84f).toInt()
+        cachedAssistantWidthPx = (screenWidth * 0.92f).toInt()
         cachedPrimary = ContextCompat.getColor(themedContext, R.color.primary)
-        cachedOnPrimaryInk = ContextCompat.getColor(themedContext, R.color.on_primary_ink)
         cachedTextPrimary = ContextCompat.getColor(themedContext, R.color.text_primary)
         cachedTextSecondary = ContextCompat.getColor(themedContext, R.color.text_secondary)
-        cachedCardBg = ContextCompat.getColor(themedContext, R.color.bg_card)
-        cachedCardBorder = ContextCompat.getColor(themedContext, R.color.border)
-        cachedInputBg = ContextCompat.getColor(themedContext, R.color.bg_input)
+        cachedControlBorder = ContextCompat.getColor(themedContext, R.color.slate_700)
         cachedAccentRust = ContextCompat.getColor(themedContext, R.color.accent_rust)
+        cachedDisplayTypeface = runCatching { ResourcesCompat.getFont(themedContext, R.font.lontar_display) }.getOrNull()
+        cachedBodyTypeface = runCatching { ResourcesCompat.getFont(themedContext, R.font.lontar_body) }.getOrNull()
+        cachedMonoTypeface = runCatching { ResourcesCompat.getFont(themedContext, R.font.lontar_mono) }.getOrNull()
         hasPalette = true
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
@@ -127,7 +130,7 @@ class ChatAdapter(
             ).toInt()
         }
 
-        private fun makeRoundedBg(fillColor: Int, strokeColor: Int, radiusPx: Float): GradientDrawable {
+        private fun makeSlabBg(fillColor: Int, strokeColor: Int, radiusPx: Float): GradientDrawable {
             return GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = radiusPx
@@ -146,11 +149,14 @@ class ChatAdapter(
             val ctx = container.context
             container.removeAllViews()
 
-            val codeBg = if (cachedIsNight) 0xFF0B0C0E.toInt() else 0xFFF4EFE7.toInt()
-            val headerBg = if (cachedIsNight) 0xFF15171C.toInt() else 0xFFEAE3D6.toInt()
-            val altRowBg = if (cachedIsNight) 0xFF13151A.toInt() else 0xFFF8F4EC.toInt()
-            val radiusPx = dp(ctx, 8f).toFloat()
-            val gapPx = dp(ctx, 8f)
+            // Synced with Naskah Lontar Siang & Jelaga Kemiri
+            val codeBg = if (cachedIsNight) 0xFF100C08.toInt() else 0xFFEFE4CE.toInt()
+            val headerBg = if (cachedIsNight) 0xFF1E1710.toInt() else 0xFFE7D9BE.toInt()
+            val altRowBg = if (cachedIsNight) 0xFF281F16.toInt() else 0xFFFAF4E8.toInt()
+            val radiusPx = dp(ctx, 4f).toFloat()
+            val gapPx = dp(ctx, 10f)
+            val monoTf = cachedMonoTypeface ?: Typeface.MONOSPACE
+            val bodyTf = cachedBodyTypeface
             val blocks = MarkdownBlockParser.parse(message.content)
 
             blocks.forEachIndexed { idx, block ->
@@ -159,13 +165,13 @@ class ChatAdapter(
                     is MarkdownBlock.ProseBlock -> {
                         val tv = TextView(ctx).apply {
                             layoutParams = LinearLayout.LayoutParams(
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
+                                LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             ).apply { this.topMargin = topMargin }
-                            maxWidth = cachedMaxWidthPx
+                            if (bodyTf != null) typeface = bodyTf
                             setTextColor(cachedTextPrimary)
-                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                            setLineSpacing(dp(ctx, 2f).toFloat(), 1f)
+                            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                            setLineSpacing(dp(ctx, 4f).toFloat(), 1f)
                             setTextIsSelectable(true)
                             linksClickable = true
                             movementMethod = LinkMovementMethod.getInstance()
@@ -178,10 +184,10 @@ class ChatAdapter(
                         val card = LinearLayout(ctx).apply {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
-                                cachedMaxWidthPx,
+                                LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             ).apply { this.topMargin = topMargin }
-                            background = makeRoundedBg(codeBg, cachedCardBorder, radiusPx)
+                            background = makeSlabBg(codeBg, cachedControlBorder, radiusPx)
                             clipToOutline = true
                         }
 
@@ -195,17 +201,19 @@ class ChatAdapter(
                         val tvLang = TextView(ctx).apply {
                             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                             text = block.lang.lowercase(Locale.US)
-                            typeface = Typeface.MONOSPACE
+                            typeface = monoTf
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                             setTextColor(cachedTextSecondary)
                         }
 
                         val btnCopy = TextView(ctx).apply {
                             text = LontarI18n.tr(languageCode, "btn_copy")
-                            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                            typeface = Typeface.create(monoTf, Typeface.BOLD)
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                             setTextColor(cachedPrimary)
-                            setPadding(dp(ctx, 8f), dp(ctx, 4f), dp(ctx, 8f), dp(ctx, 4f))
+                            minHeight = dp(ctx, 36f)
+                            gravity = Gravity.CENTER
+                            setPadding(dp(ctx, 10f), dp(ctx, 4f), dp(ctx, 10f), dp(ctx, 4f))
                             setOnClickListener { onCopyCodeBlock(block.lang, block.code) }
                         }
 
@@ -222,10 +230,10 @@ class ChatAdapter(
                         }
 
                         val tvCode = TextView(ctx).apply {
-                            setPadding(dp(ctx, 10f), dp(ctx, 8f), dp(ctx, 10f), dp(ctx, 10f))
-                            typeface = Typeface.MONOSPACE
+                            setPadding(dp(ctx, 12f), dp(ctx, 10f), dp(ctx, 12f), dp(ctx, 12f))
+                            typeface = monoTf
                             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                            setLineSpacing(dp(ctx, 2f).toFloat(), 1f)
+                            setLineSpacing(dp(ctx, 3f).toFloat(), 1f)
                             setHorizontallyScrolling(true)
                             setTextIsSelectable(true)
                             text = MarkdownSpannableFormatter.formatCode(block.code, block.lang, cachedIsNight)
@@ -239,10 +247,10 @@ class ChatAdapter(
                         val card = LinearLayout(ctx).apply {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
-                                cachedMaxWidthPx,
+                                LinearLayout.LayoutParams.MATCH_PARENT,
                                 LinearLayout.LayoutParams.WRAP_CONTENT
                             ).apply { this.topMargin = topMargin }
-                            background = makeRoundedBg(codeBg, cachedCardBorder, radiusPx)
+                            background = makeSlabBg(codeBg, cachedControlBorder, radiusPx)
                             clipToOutline = true
                         }
 
@@ -262,7 +270,7 @@ class ChatAdapter(
                         }
 
                         val cellPadH = dp(ctx, 10f)
-                        val cellPadV = dp(ctx, 6f)
+                        val cellPadV = dp(ctx, 7f)
                         val colCount = maxOf(
                             block.headers.size,
                             block.rows.maxOfOrNull { it.size } ?: 0
@@ -276,7 +284,7 @@ class ChatAdapter(
                             val tv = TextView(ctx).apply {
                                 setPadding(cellPadH, cellPadV, cellPadH, cellPadV)
                                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                                setTypeface(null, Typeface.BOLD)
+                                setTypeface(bodyTf, Typeface.BOLD)
                                 setTextColor(cachedPrimary)
                                 setTextIsSelectable(true)
                                 text = MarkdownSpannableFormatter.format(cellText, false, cachedIsNight)
@@ -294,6 +302,7 @@ class ChatAdapter(
                                 val tv = TextView(ctx).apply {
                                     setPadding(cellPadH, cellPadV, cellPadH, cellPadV)
                                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                                    if (bodyTf != null) typeface = bodyTf
                                     setTextColor(cachedTextPrimary)
                                     setTextIsSelectable(true)
                                     linksClickable = true
@@ -314,8 +323,8 @@ class ChatAdapter(
         }
 
         fun bind(message: ChatMessage) {
+            val ctx = binding.root.context
             if (!hasPalette) {
-                val ctx = binding.root.context
                 val isNight = (ctx.resources.configuration.uiMode and
                     android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
                     android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -326,11 +335,11 @@ class ChatAdapter(
             if (pos != RecyclerView.NO_POSITION && pos > lastAnimatedPosition) {
                 lastAnimatedPosition = pos
                 binding.root.alpha = 0f
-                binding.root.translationY = 18f
+                binding.root.translationY = 12f
                 binding.root.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(300L)
+                    .setDuration(220L)
                     .setInterpolator(calmInterpolator)
                     .start()
             } else {
@@ -338,10 +347,6 @@ class ChatAdapter(
                 binding.root.translationY = 0f
             }
 
-            if (binding.tvMessageContent.maxWidth != cachedMaxWidthPx) {
-                binding.tvMessageContent.maxWidth = cachedMaxWidthPx
-                binding.tvThinkingBody.maxWidth = cachedMaxWidthPx
-            }
             binding.tvMessageContent.movementMethod = LinkMovementMethod.getInstance()
 
             val isUser = message.role.equals("user", ignoreCase = true)
@@ -350,33 +355,57 @@ class ChatAdapter(
                 boundPaletteNight = cachedIsNight
                 boundRichBlocksKey = null
                 val parentLayout = binding.root as? LinearLayout
+                val lp = binding.bubbleContainer.layoutParams as? LinearLayout.LayoutParams
                 if (isUser) {
+                    // User message: right-aligned framed bilah lontar plate
                     parentLayout?.gravity = Gravity.END
-                    binding.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_user)
-                    binding.bubbleContainer.backgroundTintList = ColorStateList.valueOf(cachedPrimary)
+                    lp?.width = LinearLayout.LayoutParams.WRAP_CONTENT
+                    lp?.topMargin = dp(ctx, 6f)
+                    lp?.bottomMargin = dp(ctx, 2f)
+                    binding.bubbleContainer.layoutParams = lp
+                    binding.bubbleContainer.setPadding(dp(ctx, 14f), dp(ctx, 10f), dp(ctx, 14f), dp(ctx, 8f))
+                    binding.bubbleContainer.background = ContextCompat.getDrawable(ctx, R.drawable.bg_chat_user)
+                    binding.bubbleContainer.backgroundTintList = null
+                    binding.viewMsgCordDot.background = ContextCompat.getDrawable(ctx, R.drawable.bg_cord_hole)
                     binding.tvRole.text = LontarI18n.tr(languageCode, "role_you")
-                    binding.tvRole.setTextColor(cachedOnPrimaryInk)
+                    binding.tvRole.setTypeface(cachedBodyTypeface, Typeface.BOLD)
+                    binding.tvRole.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                    binding.tvRole.setTextColor(cachedTextPrimary)
                     binding.tvModel.visibility = View.GONE
                     binding.tvFailoverBadge.visibility = View.GONE
-                    binding.tvTokenUsage.setTextColor(cachedOnPrimaryInk)
-                    binding.tvMessageContent.setTextColor(cachedOnPrimaryInk)
-                    binding.tvTimestamp.setTextColor(cachedOnPrimaryInk)
-                    binding.btnCopyMessage.setTextColor(cachedOnPrimaryInk)
+                    binding.tvMessageContent.maxWidth = cachedUserMaxWidthPx
+                    binding.tvMessageContent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    binding.tvMessageContent.setTextColor(cachedTextPrimary)
+                    binding.tvTokenUsage.setTextColor(cachedTextSecondary)
+                    binding.tvTimestamp.setTextColor(cachedTextSecondary)
+                    binding.btnCopyMessage.setTextColor(cachedPrimary)
                 } else {
+                    // Assistant message: full-width editorial manuscript sheet directly on canvas
                     parentLayout?.gravity = Gravity.START
-                    binding.bubbleContainer.setBackgroundResource(R.drawable.bg_chat_assistant)
-                    binding.bubbleContainer.backgroundTintList = ColorStateList.valueOf(cachedCardBg)
+                    lp?.width = LinearLayout.LayoutParams.MATCH_PARENT
+                    lp?.topMargin = dp(ctx, 2f)
+                    lp?.bottomMargin = dp(ctx, 4f)
+                    binding.bubbleContainer.layoutParams = lp
+                    binding.bubbleContainer.setPadding(dp(ctx, 4f), dp(ctx, 10f), dp(ctx, 4f), dp(ctx, 14f))
+                    binding.bubbleContainer.background = ContextCompat.getDrawable(ctx, R.drawable.bg_chat_assistant)
+                    binding.bubbleContainer.backgroundTintList = null
+                    binding.viewMsgCordDot.background = ContextCompat.getDrawable(ctx, R.drawable.bg_citation_circle)
                     binding.tvRole.text = "Lontar"
+                    binding.tvRole.setTypeface(cachedDisplayTypeface, Typeface.BOLD)
+                    binding.tvRole.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     binding.tvRole.setTextColor(cachedPrimary)
                     binding.tvModel.setTextColor(cachedTextSecondary)
-                    binding.tvFailoverBadge.setBackgroundColor(cachedInputBg)
+                    binding.tvFailoverBadge.background = ContextCompat.getDrawable(ctx, R.drawable.bg_citation_badge)
                     binding.tvFailoverBadge.setTextColor(cachedAccentRust)
-                    binding.btnToggleThinking.setBackgroundColor(cachedInputBg)
+                    binding.btnToggleThinking.background = ContextCompat.getDrawable(ctx, R.drawable.bg_search_bar)
                     binding.btnToggleThinking.setTextColor(cachedTextSecondary)
-                    binding.tvThinkingBody.setBackgroundColor(cachedInputBg)
+                    binding.tvThinkingBody.background = ContextCompat.getDrawable(ctx, R.drawable.bg_m3_card)
                     binding.tvThinkingBody.setTextColor(cachedTextSecondary)
-                    binding.tvTokenUsage.setTextColor(cachedTextSecondary)
+                    binding.tvMessageContent.maxWidth = cachedAssistantWidthPx
+                    binding.tvThinkingBody.maxWidth = cachedAssistantWidthPx
+                    binding.tvMessageContent.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                     binding.tvMessageContent.setTextColor(cachedTextPrimary)
+                    binding.tvTokenUsage.setTextColor(cachedTextSecondary)
                     binding.tvTimestamp.setTextColor(cachedTextSecondary)
                     binding.btnCopyMessage.setTextColor(cachedPrimary)
                 }
@@ -384,12 +413,8 @@ class ChatAdapter(
 
             binding.tvTimestamp.text = timeFormat.format(Date(message.timestamp))
             binding.btnCopyMessage.text = LontarI18n.tr(languageCode, "btn_copy")
-            binding.btnPrimaryMessageAction.setTextColor(
-                if (isUser) cachedOnPrimaryInk else cachedTextSecondary
-            )
-            binding.btnDeleteMessage.setTextColor(
-                if (isUser) cachedOnPrimaryInk else cachedTextSecondary
-            )
+            binding.btnPrimaryMessageAction.setTextColor(cachedTextSecondary)
+            binding.btnDeleteMessage.setTextColor(cachedTextSecondary)
             bindStreamUpdate(message)
         }
 
@@ -398,7 +423,7 @@ class ChatAdapter(
 
             if (!isUser) {
                 binding.tvModel.visibility = if (!message.model.isNullOrEmpty()) View.VISIBLE else View.GONE
-                binding.tvModel.text = message.model?.let { "($it)" } ?: ""
+                binding.tvModel.text = message.model?.let { "[$it]" } ?: ""
                 if (!message.failedOverFrom.isNullOrBlank()) {
                     binding.tvFailoverBadge.visibility = View.VISIBLE
                     binding.tvFailoverBadge.text = "failover dari ${message.failedOverFrom}"

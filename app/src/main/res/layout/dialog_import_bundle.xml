@@ -19,9 +19,10 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/lontar_display"
         android:text="@string/dialog_sync_title"
         android:textColor="@color/text_primary"
-        android:textSize="18sp"
+        android:textSize="19sp"
         android:textStyle="bold" />
 
     <TextView
@@ -50,7 +51,7 @@
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:text="Pilih .lontar"
-            app:cornerRadius="16dp" />
+            app:cornerRadius="6dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnScanQrBundle"
@@ -60,7 +61,8 @@
             android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:text="Pindai QR"
-            app:cornerRadius="16dp" />
+            app:cornerRadius="6dp"
+            app:strokeColor="@color/slate_700" />
     </LinearLayout>
 
     <EditText
@@ -69,6 +71,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="10dp"
         android:background="@drawable/bg_search_bar"
+        android:fontFamily="@font/lontar_mono"
         android:gravity="top|start"
         android:hint="Atau tempel teks awalan lontar1...."
         android:inputType="textMultiLine|textNoSuggestions"
@@ -77,8 +80,7 @@
         android:padding="12dp"
         android:textColor="@color/text_primary"
         android:textColorHint="@color/text_secondary"
-        android:textSize="13sp"
-        android:typeface="monospace" />
+        android:textSize="12sp" />
 
     <EditText
         android:id="@+id/etSyncPin"
@@ -109,5 +111,5 @@
         android:layout_height="52dp"
         android:text="Impor Sekarang"
         android:textStyle="bold"
-        app:cornerRadius="26dp" />
+        app:cornerRadius="6dp" />
 </LinearLayout>

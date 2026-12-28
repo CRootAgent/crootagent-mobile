@@ -40,24 +40,57 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
+                    android:fontFamily="@font/lontar_display"
                     android:text="@string/app_name"
                     android:textColor="@color/text_primary"
-                    android:textSize="17sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <ImageView
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+            <LinearLayout
+                android:layout_width="220dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:contentDescription="Ikon Lontar"
-                android:src="@drawable/ic_lontar_mark" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_cord_hole" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_marginHorizontal="10dp"
+                    android:layout_weight="1"
+                    android:background="@color/border" />
+
+                <ImageView
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:contentDescription="Ikon Lontar"
+                    android:src="@drawable/ic_lontar_mark" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_marginHorizontal="10dp"
+                    android:layout_weight="1"
+                    android:background="@color/border" />
+
+                <View
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:background="@drawable/bg_cord_hole" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvSetupHeadline"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
+                android:fontFamily="@font/lontar_display"
                 android:gravity="center"
                 android:text="Siapkan Kredensial Lontar"
                 android:textColor="@color/text_primary"
@@ -106,7 +139,7 @@
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
                         android:text="Pilih .lontar"
-                        app:cornerRadius="16dp" />
+                        app:cornerRadius="6dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSetupScanQr"
@@ -116,7 +149,8 @@
                         android:layout_marginStart="6dp"
                         android:layout_weight="1"
                         android:text="Pindai QR"
-                        app:cornerRadius="16dp" />
+                        app:cornerRadius="6dp"
+                        app:strokeColor="@color/slate_700" />
                 </LinearLayout>
 
                 <EditText
@@ -125,6 +159,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="12dp"
                     android:background="@drawable/bg_search_bar"
+                    android:fontFamily="@font/lontar_mono"
                     android:gravity="top|start"
                     android:hint="Tempel string lontar1...."
                     android:inputType="textMultiLine|textNoSuggestions"
@@ -133,8 +168,7 @@
                     android:padding="12dp"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:typeface="monospace" />
+                    android:textSize="12sp" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -175,7 +209,7 @@
                     android:text="Aktifkan &amp; Buka Chat"
                     android:textColor="@color/on_primary_ink"
                     android:textStyle="bold"
-                    app:cornerRadius="26dp" />
+                    app:cornerRadius="6dp" />
             </LinearLayout>
 
             <TextView
@@ -223,7 +257,7 @@
                 app:layout_constraintBottom_toTopOf="@id/attachmentScroll"
                 app:layout_constraintTop_toTopOf="parent" />
 
-            <!-- Empty Session Welcome Greeting + Lontar Logo (hidden once user starts chatting) -->
+            <!-- Empty Session Welcome Folio + Lontar Cord Motif (hidden once user starts chatting) -->
             <LinearLayout
                 android:id="@+id/welcomeEmptyState"
                 android:layout_width="match_parent"
@@ -234,22 +268,54 @@
                 app:layout_constraintBottom_toTopOf="@id/attachmentScroll"
                 app:layout_constraintTop_toBottomOf="@id/topBar">
 
-                <ImageView
-                    android:id="@+id/ivWelcomeLogo"
-                    android:layout_width="60dp"
-                    android:layout_height="60dp"
+                <LinearLayout
+                    android:layout_width="220dp"
+                    android:layout_height="wrap_content"
                     android:layout_marginBottom="18dp"
-                    android:contentDescription="@string/app_name"
-                    android:src="@drawable/ic_lontar_mark" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:background="@drawable/bg_cord_hole" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_marginHorizontal="10dp"
+                        android:layout_weight="1"
+                        android:background="@color/border" />
+
+                    <ImageView
+                        android:id="@+id/ivWelcomeLogo"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:contentDescription="@string/app_name"
+                        android:src="@drawable/ic_lontar_mark" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_marginHorizontal="10dp"
+                        android:layout_weight="1"
+                        android:background="@color/border" />
+
+                    <View
+                        android:layout_width="7dp"
+                        android:layout_height="7dp"
+                        android:background="@drawable/bg_cord_hole" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/tvWelcomeGreeting"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:fontFamily="@font/lontar_display"
                     android:gravity="center"
                     android:text="Mau bangun apa hari ini?"
                     android:textColor="@color/text_primary"
-                    android:textSize="22sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -258,6 +324,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
+                    android:lineSpacingExtra="3dp"
                     android:text="Ketuk model di atas untuk berganti atau lampirkan dokumen lewat +"
                     android:textColor="@color/text_secondary"
                     android:textSize="13sp" />
@@ -323,14 +390,14 @@
                     android:id="@+id/btnCompactChat"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    android:layout_height="44dp"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:minWidth="0dp"
                     android:paddingHorizontal="14dp"
                     android:text="Ringkas"
                     android:textSize="12sp"
-                    app:cornerRadius="20dp" />
+                    app:cornerRadius="6dp" />
             </LinearLayout>
 
             <!-- Offline Connectivity Banner -->
@@ -436,6 +503,14 @@
                 app:layout_constraintBottom_toBottomOf="parent">
 
                 <LinearLayout
+                    android:id="@+id/queueStripContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="6dp"
+                    android:orientation="vertical"
+                    android:visibility="gone" />
+
+                <LinearLayout
                     android:id="@+id/inputBar"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -508,12 +583,12 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:ellipsize="end"
+                    android:fontFamily="@font/lontar_mono"
                     android:gravity="center_vertical"
                     android:maxLines="1"
                     android:paddingHorizontal="8dp"
                     android:textColor="@color/text_secondary"
-                    android:textSize="10sp"
-                    android:typeface="monospace" />
+                    android:textSize="10sp" />
             </LinearLayout>
         </androidx.constraintlayout.widget.ConstraintLayout>
 
@@ -549,18 +624,19 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="10dp"
                     android:layout_weight="1"
+                    android:fontFamily="@font/lontar_display"
                     android:text="Sesi Lontar"
                     android:textColor="@color/text_primary"
-                    android:textSize="16sp"
+                    android:textSize="17sp"
                     android:textStyle="bold" />
 
                 <ImageButton
                     android:id="@+id/btnCloseSidebar"
-                    android:layout_width="36dp"
-                    android:layout_height="36dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="Tutup sidebar"
-                    android:padding="8dp"
+                    android:padding="10dp"
                     android:src="@drawable/ic_close"
                     app:tint="@color/text_secondary" />
             </LinearLayout>
@@ -568,13 +644,13 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnNewSession"
                 android:layout_width="match_parent"
-                android:layout_height="44dp"
+                android:layout_height="46dp"
                 android:layout_marginBottom="10dp"
                 android:text="+ Sesi Baru"
                 android:textColor="@color/on_primary_ink"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:cornerRadius="22dp" />
+                app:cornerRadius="6dp" />
 
             <EditText
                 android:id="@+id/etSearchSessions"
@@ -614,20 +690,21 @@
                     android:id="@+id/btnSidebarImport"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
+                    android:layout_height="44dp"
                     android:layout_marginBottom="6dp"
                     android:text="Impor / Sync lontar1."
                     android:textSize="12sp"
-                    app:cornerRadius="14dp" />
+                    app:cornerRadius="6dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSidebarSettings"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="42dp"
+                    android:layout_height="44dp"
                     android:text="Pengaturan"
                     android:textSize="12sp"
-                    app:cornerRadius="14dp" />
+                    app:cornerRadius="6dp"
+                    app:strokeColor="@color/slate_700" />
             </LinearLayout>
         </LinearLayout>
     </androidx.drawerlayout.widget.DrawerLayout>
@@ -657,6 +734,7 @@
             android:id="@+id/tvBiometricTitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="@font/lontar_display"
             android:text="Lontar Terkunci"
             android:textColor="@color/text_primary"
             android:textSize="22sp"
@@ -681,7 +759,7 @@
             android:text="Buka Kunci"
             android:textColor="@color/on_primary_ink"
             android:textStyle="bold"
-            app:cornerRadius="24dp" />
+            app:cornerRadius="6dp" />
     </LinearLayout>
 
     <!-- In-app Floating Status Notice Pill (replaces stock gray system Toast) -->

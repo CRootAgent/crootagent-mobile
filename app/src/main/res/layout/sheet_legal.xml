@@ -43,9 +43,10 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="@font/lontar_display"
                     android:text="Privasi, Ketentuan &amp; Pengembang"
                     android:textColor="@color/text_primary"
-                    android:textSize="18sp"
+                    android:textSize="19sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -144,6 +145,6 @@
             android:text="Tutup"
             android:textColor="@color/on_primary_ink"
             android:textStyle="bold"
-            app:cornerRadius="24dp" />
+            app:cornerRadius="6dp" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

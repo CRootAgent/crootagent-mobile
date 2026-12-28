@@ -4,19 +4,28 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Safely scaled inside 66dp adaptive icon safe zone -->
     <group
-        android:scaleX="1.85"
-        android:scaleY="1.85"
-        android:translateX="24.4"
-        android:translateY="24.4">
+        android:scaleX="1.8"
+        android:scaleY="1.8"
+        android:translateX="25.2"
+        android:translateY="25.2">
         <path
-            android:fillColor="#F2917B"
-            android:pathData="M6,5h4v16.5h10V25H4V21.5h2V5z" />
+            android:fillColor="@android:color/transparent"
+            android:pathData="M5,4h22a2,2 0 0,1 2,2v20a2,2 0 0,1 -2,2h-22a2,2 0 0,1 -2,-2v-20a2,2 0 0,1 2,-2z"
+            android:strokeWidth="1.2"
+            android:strokeColor="#8E3B1F" />
         <path
-            android:fillColor="#F2917B"
-            android:pathData="M16,9l7.5,6.5L16,22l-2.4,-2.4l4.8,-4.1l-4.8,-4.1L16,9z" />
+            android:fillColor="#E08354"
+            android:pathData="M7,14.6a1.4,1.4 0 1,0 0,2.8a1.4,1.4 0 1,0 0,-2.8z" />
         <path
-            android:fillColor="#F5F3EE"
-            android:pathData="M24.5,21.5h3.5v3.5h-3.5z" />
+            android:fillColor="#E08354"
+            android:pathData="M25,14.6a1.4,1.4 0 1,0 0,2.8a1.4,1.4 0 1,0 0,-2.8z" />
+        <path
+            android:fillColor="#F3E9D6"
+            android:pathData="M11,9.5h2.6v10.4h7.4v2.6h-10z" />
+        <path
+            android:fillColor="#E08354"
+            android:pathData="M18.2,10.5l4.2,3.5l-4.2,3.5l-1.5,-1.6l2.3,-1.9l-2.3,-1.9z" />
     </group>
 </vector>

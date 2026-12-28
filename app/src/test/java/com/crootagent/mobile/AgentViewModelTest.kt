@@ -294,4 +294,27 @@ class AgentViewModelTest {
         assertEquals("Pertanyaan awal", restored)
         assertEquals(0, vm.messages.value?.size)
     }
+
+    @Test
+    fun promptQueueSupportsEnqueueEditRemoveAndClear() = runTest(testDispatcher) {
+        val vm = AgentViewModel(AgentRepository(testDispatcher), storage)
+        vm.enqueuePrompt("Prompt antrean 1")
+        vm.enqueuePrompt("Prompt antrean 2")
+        assertEquals(2, vm.promptQueue.value?.size)
+
+        val firstId = vm.promptQueue.value!![0].id
+        val secondId = vm.promptQueue.value!![1].id
+
+        val popped = vm.popQueuedForEdit(firstId)
+        assertEquals("Prompt antrean 1", popped)
+        assertEquals(1, vm.promptQueue.value?.size)
+        assertEquals(secondId, vm.promptQueue.value!![0].id)
+
+        vm.removeQueuedPrompt(secondId)
+        assertTrue(vm.promptQueue.value.orEmpty().isEmpty())
+
+        vm.enqueuePrompt("Prompt antrean 3")
+        vm.clearPromptQueue()
+        assertTrue(vm.promptQueue.value.orEmpty().isEmpty())
+    }
 }

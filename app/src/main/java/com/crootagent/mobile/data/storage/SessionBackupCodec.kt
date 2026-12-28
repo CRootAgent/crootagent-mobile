@@ -50,13 +50,56 @@ object SessionBackupCodec {
                 val id = mObj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: "imp_${idx}_${mIdx}"
                 val model = mObj.get("model")?.takeIf { !it.isJsonNull }?.asString
                 val thinking = mObj.get("thinking")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val usedProviderId = mObj.get("usedProviderId")?.takeIf { !it.isJsonNull }?.asString
+                val usedModelId = mObj.get("usedModelId")?.takeIf { !it.isJsonNull }?.asString
+                val failedOverFrom = mObj.get("failedOverFrom")?.takeIf { !it.isJsonNull }?.asString
+                val usageObj = mObj.get("usage")?.takeIf { it.isJsonObject }?.asJsonObject
+                val promptTokens = mObj.get("promptTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("promptTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("prompt_tokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: 0
+                val completionTokens = mObj.get("completionTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("completionTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("completion_tokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: 0
+                val totalTokens = mObj.get("totalTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("totalTokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: usageObj?.get("total_tokens")?.takeIf { !it.isJsonNull }?.asInt
+                    ?: (promptTokens + completionTokens)
+                val isTokenEstimated = mObj.get("isTokenEstimated")?.takeIf { !it.isJsonNull }?.asBoolean
+                    ?: usageObj?.get("estimated")?.takeIf { !it.isJsonNull }?.asBoolean
+                    ?: false
+                val durationMs = mObj.get("durationMs")?.takeIf { !it.isJsonNull }?.asLong ?: 0L
+                val attachmentNames = mObj.get("attachmentNames")
+                    ?.takeIf { it.isJsonArray }
+                    ?.asJsonArray
+                    ?.mapNotNull { it.takeIf { e -> !e.isJsonNull }?.asString }
+                    ?: emptyList()
+                val attachmentContext = mObj.get("attachmentContext")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                val timestamp = mObj.get("timestamp")?.takeIf { !it.isJsonNull }?.asLong
+                    ?: mObj.get("createdAt")?.takeIf { !it.isJsonNull }?.asLong
+                    ?: System.currentTimeMillis()
+                val isUiNotice = mObj.get("isUiNotice")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
                 msgs.add(
                     ChatMessage(
                         id = id,
                         role = if (role.equals("assistant", ignoreCase = true)) "assistant" else "user",
                         content = content,
                         thinking = thinking,
-                        model = model
+                        model = model,
+                        usedProviderId = usedProviderId,
+                        usedModelId = usedModelId,
+                        failedOverFrom = failedOverFrom,
+                        promptTokens = promptTokens,
+                        completionTokens = completionTokens,
+                        totalTokens = totalTokens,
+                        isTokenEstimated = isTokenEstimated,
+                        durationMs = durationMs,
+                        attachmentNames = attachmentNames,
+                        attachmentContext = attachmentContext,
+                        timestamp = timestamp,
+                        isUiNotice = isUiNotice,
+                        isStreaming = false
                     )
                 )
             }
@@ -71,12 +114,16 @@ object SessionBackupCodec {
             val isPinned = obj.get("isPinned")?.takeIf { !it.isJsonNull }?.asBoolean
                 ?: obj.get("pinned")?.takeIf { !it.isJsonNull }?.asBoolean
                 ?: false
+            val draftText = obj.get("draftText")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+            val updatedAt = obj.get("updatedAt")?.takeIf { !it.isJsonNull }?.asLong ?: System.currentTimeMillis()
             parsed.add(
                 ChatSession(
                     id = id,
                     title = title.take(120),
                     providerId = providerId,
                     isPinned = isPinned,
+                    draftText = draftText,
+                    updatedAt = updatedAt,
                     messages = msgs
                 )
             )

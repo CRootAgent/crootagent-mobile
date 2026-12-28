@@ -47,9 +47,10 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:fontFamily="@font/lontar_display"
                 android:text="Ubah Nama Sesi"
                 android:textColor="@color/text_primary"
-                android:textSize="18sp"
+                android:textSize="19sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -90,8 +91,8 @@
             android:layout_weight="1"
             android:text="Batal"
             android:textColor="@color/text_primary"
-            app:cornerRadius="24dp"
-            app:strokeColor="@color/border" />
+            app:cornerRadius="6dp"
+            app:strokeColor="@color/slate_700" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRenameSave"
@@ -101,6 +102,6 @@
             android:text="Simpan"
             android:textColor="@color/on_primary_ink"
             android:textStyle="bold"
-            app:cornerRadius="24dp" />
+            app:cornerRadius="6dp" />
     </LinearLayout>
 </LinearLayout>

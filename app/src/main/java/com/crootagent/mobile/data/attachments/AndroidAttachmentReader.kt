@@ -63,6 +63,82 @@ object AndroidAttachmentReader {
             )
         }
 
+        if (ext == "pptx" || mime == "application/vnd.openxmlformats-officedocument.presentationml.presentation") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = AttachmentExtractor.extractPptxText(bytes)
+                )
+            )
+        }
+
+        if (ext == "xlsx" || mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = AttachmentExtractor.extractXlsxText(bytes)
+                )
+            )
+        }
+
+        if (ext == "epub" || mime == "application/epub+zip") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = AttachmentExtractor.extractEpubText(bytes)
+                )
+            )
+        }
+
+        if (ext == "doc" || ext == "xls") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka berkas '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = AttachmentExtractor.extractLegacyBinaryText(bytes, ext)
+                )
+            )
+        }
+
+        if (ext == "zip" || mime == "application/zip" || mime == "application/x-zip-compressed") {
+            val bytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_DOCX_BYTES, name)
+            } ?: throw IllegalArgumentException("Gagal membuka arsip '$name'.")
+            return listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = name,
+                    sizeBytes = bytes.size.toLong(),
+                    textContent = AttachmentExtractor.extractSafeZipArchive(bytes)
+                )
+            )
+        }
+
+        if (ext == "rar" || mime == "application/vnd.rar" || mime == "application/x-rar-compressed") {
+            throw IllegalArgumentException(
+                "Format .rar bersifat proprietary sehingga tidak didukung langsung di Android. Ekstrak dulu atau buka di Lontar CLI."
+            )
+        }
+
         val resolvedImageMime = AttachmentExtractor.IMAGE_MIME_BY_EXT[ext]
             ?: if (mime.startsWith("image/")) mime else null
         if (resolvedImageMime != null) {
@@ -82,6 +158,22 @@ object AndroidAttachmentReader {
         }
 
         if (ext == "pdf" || mime == "application/pdf") {
+            val pdfBytes = resolver.openInputStream(uri)?.use {
+                AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_PDF_BYTES, name)
+            }
+            if (pdfBytes != null) {
+                val extractedText = AttachmentExtractor.extractPdfText(pdfBytes)
+                if (extractedText.isNotBlank()) {
+                    return listOf(
+                        ChatAttachment(
+                            kind = "pdf",
+                            name = name,
+                            sizeBytes = pdfBytes.size.toLong(),
+                            textContent = extractedText
+                        )
+                    )
+                }
+            }
             return renderPdfPagesAsAttachments(resolver, uri, name)
         }
 
@@ -95,7 +187,11 @@ object AndroidAttachmentReader {
                 AttachmentExtractor.readBoundedBytes(it, AttachmentExtractor.MAX_AUDIO_BYTES, name)
             } ?: throw IllegalArgumentException("Gagal membuka berkas audio '$name'.")
             val durationMs = extractMediaDurationMs(resolver, uri)
-            val format = if (ext == "wav") "wav" else "mp3"
+            val format = when (ext) {
+                "wav" -> "wav"
+                "mp3" -> "mp3"
+                else -> ext.ifBlank { "mp3" }
+            }
             return listOf(
                 ChatAttachment(
                     kind = "audio",
@@ -187,7 +283,8 @@ object AndroidAttachmentReader {
             }
             val renderer = PdfRenderer(descriptor)
             renderer.use { pdf ->
-                val maxPages = min(pdf.pageCount, 4)
+                val totalPages = pdf.pageCount
+                val maxPages = min(totalPages, 8)
                 if (maxPages == 0) {
                     throw IllegalArgumentException("PDF '$fileName' kosong.")
                 }
@@ -203,10 +300,15 @@ object AndroidAttachmentReader {
                         bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
                         bitmap.recycle()
                         val jpgBytes = out.toByteArray()
+                        val label = if (totalPages > maxPages && i == maxPages - 1) {
+                            "$fileName (hal ${i + 1}/$totalPages; hal ${maxPages + 1}..$totalPages dilewati)"
+                        } else {
+                            "$fileName (hal ${i + 1}/$totalPages)"
+                        }
                         result.add(
                             ChatAttachment(
                                 kind = "image",
-                                name = "$fileName (hal ${i + 1}/$maxPages)",
+                                name = label,
                                 sizeBytes = jpgBytes.size.toLong(),
                                 mimeType = "image/jpeg",
                                 base64Data = Base64.getEncoder().encodeToString(jpgBytes)

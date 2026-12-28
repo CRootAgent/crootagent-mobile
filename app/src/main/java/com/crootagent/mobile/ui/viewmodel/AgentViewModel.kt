@@ -27,6 +27,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
 
+data class QueuedPrompt(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val prompt: String,
+    val attachments: List<ChatAttachment> = emptyList()
+)
+
 class AgentViewModel(
     private val repository: AgentRepository,
     private val storage: ConfigStorage,
@@ -51,6 +57,12 @@ class AgentViewModel(
 
     private val _attachments = MutableLiveData<List<ChatAttachment>>(emptyList())
     val attachments: LiveData<List<ChatAttachment>> = _attachments
+
+    private val _promptQueue = MutableLiveData<List<QueuedPrompt>>(emptyList())
+    val promptQueue: LiveData<List<QueuedPrompt>> = _promptQueue
+
+    @Volatile
+    private var suppressAutoDequeue: Boolean = false
 
     private val _storedConfig = MutableLiveData<StoredLontarConfig?>()
     val storedConfig: LiveData<StoredLontarConfig?> = _storedConfig
@@ -395,14 +407,57 @@ class AgentViewModel(
     }
 
     fun stopGeneration() {
+        suppressAutoDequeue = true
         activeGenerationJob?.cancel()
         timerJob?.cancel()
     }
 
-    fun sendMessage(prompt: String, overrideHistory: List<ChatMessage>? = null) {
-        if (_isLoading.value == true) return
+    fun enqueuePrompt(prompt: String, explicitAttachments: List<ChatAttachment>? = null) {
         val trimmed = prompt.trim()
-        val currentAttachments = _attachments.value.orEmpty()
+        val atts = explicitAttachments ?: _attachments.value.orEmpty()
+        if (trimmed.isEmpty() && atts.isEmpty()) return
+        suppressAutoDequeue = false
+        val effective = trimmed.ifEmpty { "Analisis seluruh berkas lampiran ini." }
+        val next = _promptQueue.value.orEmpty() + QueuedPrompt(prompt = effective, attachments = atts)
+        _promptQueue.value = next
+        if (explicitAttachments == null) {
+            _attachments.value = emptyList()
+        }
+        _noticeEvent.value = "Masuk antrean (#${next.size}). Ketuk Edit untuk mengubah." to false
+    }
+
+    fun popQueuedForEdit(queueId: String): String? {
+        val current = _promptQueue.value.orEmpty()
+        val target = current.find { it.id == queueId } ?: return null
+        _promptQueue.value = current.filterNot { it.id == queueId }
+        if (target.attachments.isNotEmpty()) {
+            _attachments.value = _attachments.value.orEmpty() + target.attachments
+        }
+        _noticeEvent.value = "Prompt antrean dimuat ke kotak input untuk diedit." to false
+        return target.prompt
+    }
+
+    fun removeQueuedPrompt(queueId: String) {
+        _promptQueue.value = _promptQueue.value.orEmpty().filterNot { it.id == queueId }
+    }
+
+    fun clearPromptQueue() {
+        _promptQueue.value = emptyList()
+        _noticeEvent.value = "Antrean prompt dibersihkan." to false
+    }
+
+    fun sendMessage(
+        prompt: String,
+        overrideHistory: List<ChatMessage>? = null,
+        queuedAttachments: List<ChatAttachment>? = null
+    ) {
+        if (_isLoading.value == true) {
+            enqueuePrompt(prompt, queuedAttachments)
+            return
+        }
+        suppressAutoDequeue = false
+        val trimmed = prompt.trim()
+        val currentAttachments = queuedAttachments ?: _attachments.value.orEmpty()
         if (trimmed.isEmpty() && currentAttachments.isEmpty()) return
 
         if (trimmed == "/compact" && currentAttachments.isEmpty()) {
@@ -427,6 +482,7 @@ class AgentViewModel(
         }
 
         val attachmentNames = currentAttachments.map { it.name }
+        val attachmentContext = buildPersistedAttachmentContext(currentAttachments)
         val userDisplay = if (attachmentNames.isEmpty()) {
             effectivePrompt
         } else {
@@ -439,7 +495,8 @@ class AgentViewModel(
         val userMsg = ChatMessage(
             role = "user",
             content = userDisplay,
-            attachmentNames = attachmentNames
+            attachmentNames = attachmentNames,
+            attachmentContext = attachmentContext
         )
         val turnPrefix = preservedHistory + userMsg
 
@@ -457,7 +514,9 @@ class AgentViewModel(
             isStreaming = true
         )
         updateSessionMessages(turnSessionId, turnPrefix + placeholderTemplate, effectivePrompt)
-        _attachments.value = emptyList()
+        if (queuedAttachments == null) {
+            _attachments.value = emptyList()
+        }
         _isLoading.value = true
 
         val startedMs = System.currentTimeMillis()
@@ -550,6 +609,14 @@ class AgentViewModel(
                 timerJob?.cancel()
                 _statusText.value = ""
                 _isLoading.value = false
+                if (!suppressAutoDequeue) {
+                    val pending = _promptQueue.value.orEmpty()
+                    if (pending.isNotEmpty()) {
+                        val nextItem = pending.first()
+                        _promptQueue.value = pending.drop(1)
+                        sendMessage(nextItem.prompt, queuedAttachments = nextItem.attachments)
+                    }
+                }
             }
         }
     }
@@ -577,23 +644,13 @@ class AgentViewModel(
             try {
                 val res = repository.compactMessagesDetailed(currentList, config)
                 if (res.compactedCount > 0) {
-                    if (
-                        res.failedOverFrom != null &&
-                        !res.usedProviderId.isNullOrBlank() &&
-                        !res.usedModelId.isNullOrBlank()
-                    ) {
-                        val latestCfg = _storedConfig.value ?: config
-                        val switched = SyncBundleCodec.selectProviderModel(
-                            latestCfg,
-                            res.usedProviderId,
-                            res.usedModelId
-                        )
-                        storage.save(switched)
-                        applyLoadedConfig(switched)
+                    if (!res.usedAi) {
+                        _noticeEvent.value =
+                            "Gagal meringkas lewat AI (offline/limit). Riwayat asli dipertahankan agar tidak hilang." to true
+                        return@launch
                     }
                     updateSessionMessages(targetSessionId, res.messages)
-                    _noticeEvent.value =
-                        "${res.compactedCount} pesan diringkas (${if (res.usedAi) "AI" else "lokal"})." to false
+                    _noticeEvent.value = "${res.compactedCount} pesan diringkas (AI)." to false
                 } else {
                     _noticeEvent.value = LontarI18n.tr(lang, "compact_need_more") to false
                 }
@@ -658,7 +715,35 @@ class AgentViewModel(
             return
         }
         val cleanPrompt = list[userIdx].content.substringBefore("\n\n[Lampiran:").trim().ifEmpty { "Lanjutkan." }
-        sendMessage(cleanPrompt, overrideHistory = list.take(userIdx))
+        val priorAttContext = list[userIdx].attachmentContext
+        val restoredAtts = if (priorAttContext.isNotBlank()) {
+            listOf(
+                ChatAttachment(
+                    kind = "text",
+                    name = list[userIdx].attachmentNames.joinToString(", ").ifBlank { "Lampiran Sebelumnya" },
+                    textContent = priorAttContext
+                )
+            )
+        } else {
+            null
+        }
+        sendMessage(cleanPrompt, overrideHistory = list.take(userIdx), queuedAttachments = restoredAtts)
+    }
+
+    private fun buildPersistedAttachmentContext(attachments: List<ChatAttachment>): String {
+        val sections = attachments
+            .filter { it.kind !in setOf("image", "audio", "video") && !it.textContent.isNullOrBlank() }
+            .map { att ->
+                val raw = att.textContent.orEmpty().trim()
+                if (raw.startsWith("=== [Lampiran:")) raw else "=== [Lampiran: ${att.name}] ===\n$raw"
+            }
+        if (sections.isEmpty()) return ""
+        val joined = sections.joinToString("\n\n")
+        val maxChars = 80_000
+        if (joined.length <= maxChars) return joined
+        val headLen = (maxChars * 0.65).toInt()
+        val tailLen = (maxChars - headLen - 64).coerceAtLeast(1_000)
+        return "${joined.take(headLen)}\n... [dipotong demi batas penyimpanan lokal] ...\n${joined.takeLast(tailLen)}"
     }
 
     fun createNewSession() {

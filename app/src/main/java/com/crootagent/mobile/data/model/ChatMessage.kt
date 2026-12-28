@@ -15,6 +15,7 @@ data class ChatMessage(
     val isTokenEstimated: Boolean = false,
     val durationMs: Long = 0L,
     val attachmentNames: List<String> = emptyList(),
+    val attachmentContext: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val isUiNotice: Boolean = false,
     val isStreaming: Boolean = false

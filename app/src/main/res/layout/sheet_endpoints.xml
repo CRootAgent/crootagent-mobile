@@ -23,9 +23,10 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:fontFamily="@font/lontar_display"
             android:text="Endpoint API &amp; Penyedia"
             android:textColor="@color/text_primary"
-            android:textSize="20sp"
+            android:textSize="21sp"
             android:textStyle="bold" />
 
         <TextView
@@ -35,18 +36,18 @@
             android:layout_marginTop="8dp"
             android:layout_marginBottom="14dp"
             android:background="@drawable/bg_m3_tonal_card"
+            android:fontFamily="@font/lontar_mono"
             android:padding="12dp"
             android:textColor="@color/on_primary_container"
-            android:textSize="12sp"
-            android:typeface="monospace" />
+            android:textSize="12sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:text="TAMBAH / UBAH ENDPOINT KUSTOM"
+            android:text="Tambah atau Ubah Endpoint Kustom"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <LinearLayout
@@ -117,16 +118,16 @@
                 android:text="Simpan Endpoint"
                 android:textColor="@color/on_primary_ink"
                 android:textStyle="bold"
-                app:cornerRadius="23dp" />
+                app:cornerRadius="6dp" />
         </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:text="DAFTAR ENDPOINT TERKONFIGURASI"
+            android:text="Daftar Endpoint Terkonfigurasi"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <LinearLayout

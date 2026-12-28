@@ -1,5 +1,14 @@
 # Changelog Lontar Mobile (Android)
 
+## v5.0
+
+### Fitur Baru & Peningkatan Besar
+- **Sistem Desain Naskah Lontar Siang & Jelaga Kemiri:** Antarmuka dirombak penuh lengkap dengan bundel font OFL, 16 drawable baru, dan rasio kontras WCAG 2.2 AA (`42/42` pasangan warna lulus), disertai simulator web interaktif (`preview/index.html`).
+- **Basis Data Room v2 & Ekstraksi Dokumen Aman:** Migrasi penyimpanan sesi ke Room v2 (`LontarRoomDb`), pelestarian konteks lampiran (`attachmentContext`), serta dukungan arsip aman `.pptx`, `.xlsx`, `.epub`, dan `.zip` (`SafeArchiveExtractor`).
+- **Ketangguhan Streaming, Konteks `32k` & Failover Presisi:** Timeout OkHttp (`connect 15s` / `read 90s` / `call 240s`), penjaga idle SSE progres token nyata (`75s`), percobaan ulang 1x pada galat `429`/`5xx` sementara berjeda `Retry-After`, *cooldown* kandidat, serta perbaikan bug *substring* HTTP `400` (`generateContent` tidak lagi salah terbaca sebagai rate limit).
+- **Antrean Prompt & Notifikasi Audio 3-Nada:** Dukungan mengedit/menghapus antrean prompt, serta 3 channel, pola getar, haptic, dan aset WAV bundel terpisah: Selesai (`lontar_chime.wav`), Failover (`lontar_failover.wav`), dan Error (`lontar_error.wav`).
+- **Pengujian:** Seluruh `42/42` pengujian unit JUnit lulus; APK debug `lontar-v5.0.apk` siap pasang.
+
 ## v4.2
 
 ### Perbaikan

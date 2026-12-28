@@ -13,27 +13,29 @@ import android.text.style.UnderlineSpan
 
 object MarkdownSpannableFormatter {
 
-    private const val NIGHT_CODE_BG = 0xFF0B0C0E.toInt()
-    private const val NIGHT_CORAL = 0xFFF2917B.toInt()
-    private const val NIGHT_CREAM = 0xFFE5C79C.toInt()
-    private const val NIGHT_MUTED = 0xFFA6ACB8.toInt()
-    private const val NIGHT_PLAIN = 0xFFE5E7EB.toInt()
-    private const val NIGHT_STRING = 0xFF86EFAC.toInt()
-    private const val NIGHT_NUMBER = 0xFFFBBF24.toInt()
-    private const val NIGHT_FUNC = 0xFF7DD3FC.toInt()
-    private const val NIGHT_ATTR = 0xFFC4B5FD.toInt()
-    private const val NIGHT_DEL = 0xFFF87171.toInt()
+    // Jelaga Kemiri Dark Syntax Palette (WCAG AA >= 4.5:1 on #100C08)
+    private const val NIGHT_CODE_BG = 0xFF100C08.toInt()
+    private const val NIGHT_CORAL = 0xFFE88F61.toInt()
+    private const val NIGHT_CREAM = 0xFFE8C078.toInt()
+    private const val NIGHT_MUTED = 0xFFB19E83.toInt()
+    private const val NIGHT_PLAIN = 0xFFF3E9D6.toInt()
+    private const val NIGHT_STRING = 0xFF7AD0A8.toInt()
+    private const val NIGHT_NUMBER = 0xFFF2B56B.toInt()
+    private const val NIGHT_FUNC = 0xFF8AC8E8.toInt()
+    private const val NIGHT_ATTR = 0xFFC8B4EB.toInt()
+    private const val NIGHT_DEL = 0xFFF08B7D.toInt()
 
-    private const val DAY_CODE_BG = 0xFFEDE6DA.toInt()
-    private const val DAY_CORAL = 0xFFB83D25.toInt()
-    private const val DAY_CREAM = 0xFF8A530F.toInt()
-    private const val DAY_MUTED = 0xFF5E5A52.toInt()
-    private const val DAY_PLAIN = 0xFF1F242D.toInt()
-    private const val DAY_STRING = 0xFF166534.toInt()
-    private const val DAY_NUMBER = 0xFF9A3412.toInt()
-    private const val DAY_FUNC = 0xFF0369A1.toInt()
-    private const val DAY_ATTR = 0xFF6D28D9.toInt()
-    private const val DAY_DEL = 0xFFB91C1C.toInt()
+    // Naskah Lontar Siang Light Syntax Palette (WCAG AA >= 4.5:1 on #EFE4CE)
+    private const val DAY_CODE_BG = 0xFFEFE4CE.toInt()
+    private const val DAY_CORAL = 0xFF8E3B1F.toInt()
+    private const val DAY_CREAM = 0xFF7A4B10.toInt()
+    private const val DAY_MUTED = 0xFF5C4A38.toInt()
+    private const val DAY_PLAIN = 0xFF19120B.toInt()
+    private const val DAY_STRING = 0xFF1B5E42.toInt()
+    private const val DAY_NUMBER = 0xFF8C4115.toInt()
+    private const val DAY_FUNC = 0xFF1E547A.toInt()
+    private const val DAY_ATTR = 0xFF65338A.toInt()
+    private const val DAY_DEL = 0xFFA62C1E.toInt()
 
     private const val MAX_CACHE_ENTRIES = 64
 
@@ -106,7 +108,7 @@ object MarkdownSpannableFormatter {
     fun format(raw: String, isUserBubble: Boolean, isNightMode: Boolean = true): CharSequence {
         if (raw.isBlank() || isUserBubble) return raw
         val normalized = MarkdownBlockParser.formatLatexSymbols(raw)
-        val allowInline = normalized.length <= 12_000
+        val allowInline = normalized.length <= 80_000
 
         val key = "${if (isNightMode) "N" else "D"}:${if (normalized.length <= 24_000) normalized else "${normalized.length}:${normalized.hashCode()}"}"
         synchronized(spanCache) {

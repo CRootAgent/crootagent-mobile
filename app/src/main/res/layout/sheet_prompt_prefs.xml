@@ -24,18 +24,19 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
+            android:fontFamily="@font/lontar_display"
             android:text="System Prompt &amp; Temperature"
             android:textColor="@color/text_primary"
-            android:textSize="18sp"
+            android:textSize="19sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
-            android:text="SYSTEM PROMPT KUSTOM (OPSIONAL)"
+            android:text="System Prompt Kustom (opsional)"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <EditText
@@ -58,9 +59,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
-            android:text="TEMPERATURE (0.0 - 2.0, KOSONG = DEFAULT)"
+            android:text="Temperature (0.0 sampai 2.0, kosong = default)"
             android:textColor="@color/text_secondary"
-            android:textSize="11sp"
+            android:textSize="12sp"
             android:textStyle="bold" />
 
         <EditText
@@ -82,6 +83,6 @@
             android:layout_height="50dp"
             android:text="Simpan Preferensi Agen"
             android:textStyle="bold"
-            app:cornerRadius="25dp" />
+            app:cornerRadius="6dp" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

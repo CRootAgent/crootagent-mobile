@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="id" data-phone-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lontar Mobile v4.2: Simulasi Interaktif Android</title>
+  <style>
+    /* Exact TTF fonts bundled in crootagent-mobile/app/src/main/res/font/ */
+    @font-face {
+      font-family: "Fraunces";
+      src: url("../app/src/main/res/font/fraunces_semibold.ttf") format("truetype");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Fraunces";
+      src: url("../app/src/main/res/font/fraunces_bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("../app/src/main/res/font/plus_jakarta_sans_regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("../app/src/main/res/font/plus_jakarta_sans_medium.ttf") format("truetype");
+      font-weight: 500;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("../app/src/main/res/font/plus_jakarta_sans_semibold.ttf") format("truetype");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Plus Jakarta Sans";
+      src: url("../app/src/main/res/font/plus_jakarta_sans_bold.ttf") format("truetype");
+      font-weight: 700;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      src: url("../app/src/main/res/font/ibm_plex_mono_regular.ttf") format("truetype");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "IBM Plex Mono";
+      src: url("../app/src/main/res/font/ibm_plex_mono_medium.ttf") format("truetype");
+      font-weight: 600;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      /* Workbench stage palette (calm archival light ground) */
+      --stage-bg: #EBE1CE;
+      --stage-panel: #FAF4E8;
+      --stage-ink: #19120B;
+      --stage-ink-2: #4A3A2B;
+      --stage-muted: #5C4A38;
+      --stage-border: #7A654D;
+      --stage-rule: rgba(25, 18, 11, 0.14);
+      --stage-accent: #8E3B1F;
+      --stage-accent-ink: #FAF4E8;
+
+      --font-display: "Fraunces", Georgia, serif;
+      --font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    /* Android Day Mode: values/colors.xml (Naskah Lontar Siang) */
+    [data-phone-theme="light"] {
+      --a-bg-dark: #F3E9D6;
+      --a-bg-card: #FAF4E8;
+      --a-bg-tonal: #E7D9BE;
+      --a-bg-input: #EFE4CE;
+      --a-topbar: #FAF4E8;
+      --a-border: #CFC0A5;
+      --a-control: #7A654D;
+      --a-primary: #8E3B1F;
+      --a-primary-dark: #763018;
+      --a-primary-container: #ECD9C9;
+      --a-primary-border: #8E3B1F;
+      --a-on-primary-container: #4F1E0E;
+      --a-on-primary-ink: #FAF4E8;
+      --a-text-primary: #19120B;
+      --a-text-secondary: #5C4A38;
+      --a-accent-rust: #7A4B10;
+      --a-emerald: #1B5E42;
+      --a-danger: #A62C1E;
+      --a-danger-container: #F6E2DF;
+
+      /* Code slab syntax: MarkdownSpannableFormatter.kt DAY */
+      --syn-bg: #EFE4CE;
+      --syn-head: #E7D9BE;
+      --syn-alt: #FAF4E8;
+      --syn-plain: #19120B;
+      --syn-kw: #8E3B1F;
+      --syn-type: #7A4B10;
+      --syn-str: #1B5E42;
+      --syn-num: #8C4115;
+      --syn-com: #5C4A38;
+      --syn-fn: #1E547A;
+      --a-scrim: rgba(25, 18, 11, 0.45);
+    }
+
+    /* Android Night Mode: values-night/colors.xml (Jelaga Kemiri) */
+    [data-phone-theme="dark"] {
+      --a-bg-dark: #140F0A;
+      --a-bg-card: #1E1710;
+      --a-bg-tonal: #281F16;
+      --a-bg-input: #100C08;
+      --a-topbar: #1E1710;
+      --a-border: #3D3124;
+      --a-control: #87735B;
+      --a-primary: #E08354;
+      --a-primary-dark: #EB986B;
+      --a-primary-container: #342116;
+      --a-primary-border: #87735B;
+      --a-on-primary-container: #F3E9D6;
+      --a-on-primary-ink: #140F0A;
+      --a-text-primary: #F3E9D6;
+      --a-text-secondary: #B19E83;
+      --a-accent-rust: #E8C078;
+      --a-emerald: #7AD0A8;
+      --a-danger: #F08B7D;
+      --a-danger-container: #361915;
+
+      /* Code slab syntax: MarkdownSpannableFormatter.kt NIGHT */
+      --syn-bg: #100C08;
+      --syn-head: #1E1710;
+      --syn-alt: #281F16;
+      --syn-plain: #F3E9D6;
+      --syn-kw: #E88F61;
+      --syn-type: #E8C078;
+      --syn-str: #7AD0A8;
+      --syn-num: #F2B56B;
+      --syn-com: #B19E83;
+      --syn-fn: #8AC8E8;
+      --a-scrim: rgba(0, 0, 0, 0.64);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      min-height: 100%;
+      background-color: var(--stage-bg);
+      color: var(--stage-ink);
+      font-family: var(--font-body);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input, textarea, select, [role="button"] {
+      font-family: inherit;
+    }
+
+    button, [role="button"], label[for], input[type="checkbox"] {
+      cursor: pointer;
+    }
+
+    :is(button, input, textarea, [tabindex]):focus-visible {
+      outline: 2px solid var(--stage-accent);
+      outline-offset: 2px;
+    }
+
+    /* Outer Preview Studio Layout */
+    .studio-shell {
+      min-height: 100dvh;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: clamp(1rem, 2.6vw, 2rem);
+      display: grid;
+      grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+      gap: clamp(1.25rem, 3vw, 2.5rem);
+      align-items: center;
+    }
+
+    .studio-panel {
+      background-color: var(--stage-panel);
+      border: 1px solid var(--stage-border);
+      border-radius: 8px;
+      padding: 1.35rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.15rem;
+    }
+
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      padding-bottom: 0.9rem;
+      border-bottom: 1px solid var(--stage-rule);
+    }
+
+    .studio-brand h1 {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .studio-brand p {
+      font-size: 0.78rem;
+      color: var(--stage-muted);
+      margin-top: 2px;
+    }
+
+    .control-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .control-label {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--stage-muted);
+    }
+
+    .segmented-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.45rem;
+    }
+
+    .screen-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 0.4rem;
+    }
+
+    .studio-btn {
+      min-height: 40px;
+      padding: 0.48rem 0.75rem;
+      border-radius: 4px;
+      border: 1px solid var(--stage-border);
+      background-color: #F3E9D6;
+      color: var(--stage-ink);
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out);
+    }
+
+    .studio-btn:hover {
+      background-color: #E7D9BE;
+      border-color: var(--stage-accent);
+    }
+
+    .studio-btn[aria-pressed="true"] {
+      background-color: var(--stage-accent);
+      border-color: var(--stage-accent);
+      color: var(--stage-accent-ink);
+    }
+
+    .studio-btn-sub {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      opacity: 0.78;
+    }
+
+    .studio-hint {
+      font-size: 0.76rem;
+      line-height: 1.55;
+      color: var(--stage-ink-2);
+      padding-top: 0.85rem;
+      border-top: 1px solid var(--stage-rule);
+    }
+
+    .studio-hint code {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      background-color: #EFE4CE;
+      padding: 0.08rem 0.3rem;
+      border-radius: 2px;
+      color: var(--stage-accent);
+    }
+
+    /* Device Frame Stage (device-frames rules: separate hardware layers, native Android ratio 412x860 approx) */
+    .device-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 0.8rem;
+    }
+
+    .phone-hardware {
+      position: relative;
+      width: 416px;
+      max-width: 100%;
+      padding: 12px;
+      border-radius: 46px;
+      background: linear-gradient(145deg, #2D2620 0%, #1B1612 52%, #28211B 100%);
+      box-shadow:
+        0 26px 60px rgba(25, 18, 11, 0.28),
+        0 4px 14px rgba(25, 18, 11, 0.16),
+        inset 0 0 0 1.5px rgba(255, 245, 232, 0.14);
+    }
+
+    /* Hardware side buttons (power & volume rockers) */
+    .hw-btn-right {
+      position: absolute;
+      right: -3px;
+      width: 3px;
+      border-radius: 0 2px 2px 0;
+      background-color: #362E27;
+      pointer-events: none;
+    }
+    .hw-vol { top: 144px; height: 74px; }
+    .hw-pwr { top: 244px; height: 48px; }
+
+    /* Clipped Android Active Display (392 x 812 logical px inside 416px bezel) */
+    .phone-screen {
+      position: relative;
+      width: 100%;
+      height: 812px;
+      max-height: calc(100dvh - 72px);
+      min-height: 640px;
+      border-radius: 34px;
+      overflow: hidden;
+      background-color: var(--a-bg-dark);
+      color: var(--a-text-primary);
+      display: flex;
+      flex-direction: column;
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+      transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
+    }
+
+    /* Punch-hole camera cutout (above content, never intercepts input) */
+    .phone-camera-cutout {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 38%, #2C303A 0%, #090A0D 68%);
+      box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.45);
+      z-index: 90;
+      pointer-events: none;
+    }
+
+    /* Synthetic Android Status Bar */
+    .android-status-bar {
+      height: 32px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-body);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--a-text-primary);
+      background-color: var(--a-topbar);
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .android-status-bar.on-canvas {
+      background-color: var(--a-bg-dark);
+    }
+
+    .status-icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Screen Container inside phone */
+    .android-viewport {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Android Topbar (activity_main.xml #topBar) */
+    .a-topbar {
+      height: 58px;
+      padding: 0 10px;
+      background-color: var(--a-topbar);
+      border-bottom: 1px solid var(--a-border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .a-icon-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 6px;
+      border: 1px solid var(--a-control);
+      background-color: var(--a-bg-dark);
+      color: var(--a-text-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .a-model-selector {
+      flex: 1;
+      min-width: 0;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid var(--a-control);
+      background-color: var(--a-bg-dark);
+      color: var(--a-text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      text-align: left;
+    }
+
+    .a-model-name {
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .a-compact-btn {
+      height: 40px;
+      padding: 0 13px;
+      border-radius: 6px;
+      border: none;
+      background-color: var(--a-primary-container);
+      color: var(--a-on-primary-container);
+      font-size: 12px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+
+    /* Offline & Streaming Banners */
+    .a-offline-banner {
+      padding: 6px 14px;
+      background-color: var(--a-danger-container);
+      color: var(--a-danger);
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+      flex-shrink: 0;
+    }
+
+    .a-status-banner {
+      padding: 6px 14px;
+      background-color: var(--a-primary-container);
+      color: var(--a-on-primary-container);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .a-stop-link {
+      background: transparent;
+      border: none;
+      color: var(--a-accent-rust);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 4px 6px;
+    }
+
+    /* Floating Notice (tvFloatingNotice) */
+    .a-floating-notice {
+      position: absolute;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 88%;
+      padding: 9px 14px;
+      border-radius: 8px;
+      background-color: var(--a-bg-card);
+      border: 1px solid var(--a-control);
+      color: var(--a-text-primary);
+      font-size: 12px;
+      font-weight: 600;
+      text-align: center;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+      z-index: 60;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 180ms var(--ease-out);
+    }
+
+    .a-floating-notice.show {
+      opacity: 1;
+    }
+
+    /* Editorial Chat Feed (rvMessages) */
+    .a-chat-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    /* Welcome Empty State (welcomeEmptyState) */
+    .a-welcome {
+      margin: auto 0;
+      padding: 20px 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+    }
+
+    .a-cord-rule {
+      width: 220px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .a-cord-hole {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1.5px solid var(--a-primary);
+      flex-shrink: 0;
+    }
+
+    .a-cord-line {
+      flex: 1;
+      height: 1px;
+      background-color: var(--a-border);
+    }
+
+    .a-welcome h2 {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--a-text-primary);
+    }
+
+    .a-welcome p {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--a-text-secondary);
+      max-width: 300px;
+    }
+
+    /* Message Rows: User bilah lontar vs Assistant Lembar Naskah Editorial */
+    .a-msg-wrap {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+    }
+
+    .a-msg-wrap.user {
+      align-items: flex-end;
+      margin: 6px 0 2px;
+    }
+
+    .a-msg-card.user {
+      max-width: 84%;
+      padding: 10px 14px 8px;
+      background-color: var(--a-bg-tonal);
+      border: 1px solid var(--a-control);
+      border-radius: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .a-msg-card.assistant {
+      width: 100%;
+      padding: 10px 4px 14px;
+      background-color: transparent;
+      border-bottom: 1px solid var(--a-border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .a-msg-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .a-dot-solid {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background-color: var(--a-primary);
+      flex-shrink: 0;
+    }
+
+    .a-dot-hollow {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      border: 1.5px solid var(--a-primary);
+      flex-shrink: 0;
+    }
+
+    .a-role-assistant {
+      font-family: var(--font-display);
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--a-primary);
+    }
+
+    .a-role-user {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--a-text-primary);
+    }
+
+    .a-model-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--a-text-secondary);
+    }
+
+    .a-thinking-btn {
+      align-self: flex-start;
+      min-height: 36px;
+      padding: 5px 10px;
+      border-radius: 4px;
+      border: 1px solid var(--a-control);
+      background-color: var(--a-bg-input);
+      color: var(--a-text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-align: left;
+    }
+
+    .a-thinking-body {
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--a-border);
+      background-color: var(--a-bg-card);
+      color: var(--a-text-secondary);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .a-prose {
+      font-size: 14.5px;
+      line-height: 1.56;
+      color: var(--a-text-primary);
+    }
+
+    .a-msg-card.user .a-prose {
+      font-size: 13.5px;
+    }
+
+    .a-md-h {
+      font-family: var(--font-display);
+      font-size: 15.5px;
+      font-weight: 700;
+      color: var(--a-primary);
+      margin-top: 2px;
+    }
+
+    .a-md-ul {
+      padding-left: 16px;
+      font-size: 14px;
+      line-height: 1.55;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .a-inline-code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      background-color: var(--syn-bg);
+      color: var(--a-primary);
+    }
+
+    .a-code-slab, .a-table-slab {
+      border-radius: 4px;
+      border: 1px solid var(--a-control);
+      background-color: var(--syn-bg);
+      overflow: hidden;
+    }
+
+    .a-code-head {
+      padding: 5px 10px;
+      background-color: var(--syn-head);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--a-text-secondary);
+    }
+
+    .a-code-copy {
+      background: transparent;
+      border: none;
+      color: var(--a-primary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 6px;
+    }
+
+    .a-code-pre {
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--syn-plain);
+      overflow-x: auto;
+      white-space: pre;
+    }
+
+    .syn-kw { color: var(--syn-kw); font-weight: 600; }
+    .syn-type { color: var(--syn-type); }
+    .syn-str { color: var(--syn-str); }
+    .syn-num { color: var(--syn-num); }
+    .syn-com { color: var(--syn-com); font-style: italic; }
+    .syn-fn { color: var(--syn-fn); }
+
+    .a-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    .a-table th {
+      background-color: var(--syn-head);
+      color: var(--a-primary);
+      text-align: left;
+      padding: 6px 9px;
+      font-weight: 700;
+    }
+    .a-table td {
+      padding: 6px 9px;
+      color: var(--a-text-primary);
+      border-top: 1px solid var(--a-border);
+    }
+    .a-table tr:nth-child(even) td {
+      background-color: var(--syn-alt);
+    }
+
+    .a-msg-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+      flex-wrap: wrap;
+      margin-top: 2px;
+    }
+
+    .a-tok-meta {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--a-text-secondary);
+      margin-right: auto;
+    }
+
+    .a-msg-action {
+      min-height: 36px;
+      padding: 0 7px;
+      background: transparent;
+      border: none;
+      color: var(--a-text-secondary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .a-msg-action.primary {
+      color: var(--a-primary);
+    }
+
+    .a-msg-time {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--a-text-secondary);
+      margin-left: 3px;
+    }
+
+    /* Attachment Strip & Queue Strip */
+    .a-att-strip {
+      padding: 4px 12px 2px;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      flex-shrink: 0;
+    }
+
+    .a-att-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background-color: var(--a-primary-container);
+      border: 1px solid var(--a-primary-border);
+      color: var(--a-text-primary);
+      font-size: 11.5px;
+      flex-shrink: 0;
+    }
+
+    .a-att-del {
+      width: 24px;
+      height: 24px;
+      border: none;
+      background: transparent;
+      color: var(--a-text-secondary);
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .a-composer-wrap {
+      padding: 4px 12px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .a-queue-row {
+      padding: 4px 10px;
+      border-radius: 8px;
+      background-color: var(--a-primary-container);
+      border: 1px solid var(--a-primary-border);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+    }
+
+    .a-queue-text {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--a-text-primary);
+    }
+
+    .a-queue-btn {
+      min-height: 32px;
+      padding: 0 8px;
+      border: none;
+      background: transparent;
+      color: var(--a-primary);
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    .a-composer-bar {
+      padding: 5px 6px;
+      border-radius: 10px;
+      background-color: var(--a-bg-card);
+      border: 1px solid var(--a-control);
+      display: flex;
+      align-items: flex-end;
+      gap: 4px;
+    }
+
+    .a-composer-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--a-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .a-composer-icon.muted {
+      color: var(--a-text-secondary);
+    }
+
+    .a-composer-input {
+      flex: 1;
+      min-width: 0;
+      min-height: 40px;
+      padding: 9px 6px;
+      border: none;
+      background: transparent;
+      color: var(--a-text-primary);
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .a-composer-input::placeholder {
+      color: var(--a-text-secondary);
+    }
+
+    .a-send-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: none;
+      background-color: var(--a-primary);
+      color: var(--a-on-primary-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .a-send-btn.stop {
+      background-color: var(--a-accent-rust);
+    }
+
+    .a-telemetry {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--a-text-secondary);
+      padding: 0 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Setup Onboarding Screen inside Phone */
+    .a-full-screen {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 18px 20px 26px;
+      background-color: var(--a-bg-dark);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    .a-setup-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .a-setup-top span {
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .a-setup-title {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      text-align: center;
+      margin-top: 14px;
+    }
+
+    .a-setup-sub {
+      font-size: 12.5px;
+      line-height: 1.5;
+      text-align: center;
+      color: var(--a-text-secondary);
+      margin: 8px 0 18px;
+    }
+
+    .a-card {
+      width: 100%;
+      padding: 16px;
+      border-radius: 8px;
+      background-color: var(--a-bg-card);
+      border: 1px solid var(--a-border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .a-card-label {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--a-text-primary);
+    }
+
+    .a-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .a-btn-tonal {
+      height: 44px;
+      border-radius: 6px;
+      border: none;
+      background-color: var(--a-primary-container);
+      color: var(--a-on-primary-container);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .a-btn-outline {
+      height: 44px;
+      border-radius: 6px;
+      border: 1px solid var(--a-control);
+      background-color: transparent;
+      color: var(--a-text-primary);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .a-btn-primary {
+      height: 48px;
+      border-radius: 6px;
+      border: none;
+      background-color: var(--a-primary);
+      color: var(--a-on-primary-ink);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .a-input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 4px;
+      border: 1px solid var(--a-control);
+      background-color: var(--a-bg-input);
+      color: var(--a-text-primary);
+      font-size: 12.5px;
+    }
+
+    .a-input.mono {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+
+    /* Biometric Lock Screen */
+    .a-bio-screen {
+      flex: 1;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 10px;
+      background-color: var(--a-bg-dark);
+    }
+
+    .a-bio-screen h2 {
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+    }
+
+    .a-bio-screen p {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--a-text-secondary);
+      margin-bottom: 10px;
+    }
+
+    /* Overlay Scrim, Sidebar Drawer, Top Sheet & Bottom Sheets */
+    .a-overlay-scrim {
+      position: absolute;
+      inset: 0;
+      background-color: var(--a-scrim);
+      z-index: 30;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms var(--ease-out);
+    }
+
+    .a-overlay-scrim.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .a-drawer {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 300px;
+      background-color: var(--a-bg-card);
+      border-right: 1px solid var(--a-border);
+      padding: 14px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transform: translateX(-100%);
+      transition: transform 220ms var(--ease-out);
+    }
+
+    .a-drawer.open {
+      transform: translateX(0);
+    }
+
+    .a-drawer-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .a-drawer-head h3 {
+      font-family: var(--font-display);
+      font-size: 17px;
+      font-weight: 700;
+      flex: 1;
+    }
+
+    .a-sess-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .a-sess-row {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--a-border);
+      background-color: var(--a-bg-card);
+      color: var(--a-text-primary);
+      text-align: left;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+
+    .a-sess-row.active {
+      background-color: var(--a-primary-container);
+      border-color: var(--a-primary-border);
+    }
+
+    .a-sess-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--a-text-primary);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .a-pin-tag {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background-color: var(--a-primary-container);
+      border: 1px solid var(--a-primary-border);
+      color: var(--a-primary);
+    }
+
+    .a-sess-meta {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: var(--a-text-secondary);
+      margin-top: 2px;
+    }
+
+    /* Top Sheet: Model Picker */
+    .a-top-sheet {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      max-height: 76%;
+      background-color: var(--a-bg-card);
+      border-bottom: 1px solid var(--a-border);
+      border-radius: 0 0 16px 16px;
+      padding: 16px 16px 12px;
+      z-index: 45;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transform: translateY(-105%);
+      transition: transform 220ms var(--ease-out);
+    }
+
+    .a-top-sheet.open {
+      transform: translateY(0);
+    }
+
+    /* Bottom Sheet */
+    .a-bottom-sheet {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      max-height: 82%;
+      overflow-y: auto;
+      background-color: var(--a-bg-card);
+      border-top: 1px solid var(--a-border);
+      border-radius: 16px 16px 0 0;
+      padding: 10px 18px 22px;
+      z-index: 45;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform: translateY(105%);
+      transition: transform 220ms var(--ease-out);
+    }
+
+    .a-bottom-sheet.open {
+      transform: translateY(0);
+    }
+
+    .a-sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background-color: var(--a-control);
+      align-self: center;
+      margin-bottom: 4px;
+      flex-shrink: 0;
+    }
+
+    .a-sheet-title {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 700;
+    }
+
+    .a-chip-row {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+    }
+
+    .a-chip {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 6px;
+      border: 1px solid var(--a-control);
+      background-color: var(--a-bg-dark);
+      color: var(--a-text-secondary);
+      font-size: 11.5px;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .a-chip.active {
+      background-color: var(--a-primary-container);
+      border-color: var(--a-primary-border);
+      color: var(--a-on-primary-container);
+    }
+
+    .a-model-item {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--a-border);
+      background-color: var(--a-bg-dark);
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .a-model-item.active {
+      background-color: var(--a-primary-container);
+      border-color: var(--a-primary-border);
+    }
+
+    .a-attach-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .a-attach-tile {
+      padding: 16px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--a-border);
+      background-color: var(--a-bg-dark);
+      color: var(--a-text-primary);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      text-align: center;
+    }
+
+    .a-settings-group {
+      border-radius: 8px;
+      border: 1px solid var(--a-border);
+      background-color: var(--a-bg-dark);
+      overflow: hidden;
+    }
+
+    .a-settings-row {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid var(--a-border);
+      color: var(--a-text-primary);
+      font-size: 13px;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .a-settings-row:last-child {
+      border-bottom: none;
+    }
+
+    /* Android Gesture Indicator */
+    .android-nav-bar {
+      height: 18px;
+      background-color: var(--a-bg-dark);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .android-nav-pill {
+      width: 108px;
+      height: 4px;
+      border-radius: 999px;
+      background-color: var(--a-control);
+      opacity: 0.7;
+    }
+
+    .frame-caption {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--stage-muted);
+      text-align: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 860px) {
+      .studio-shell {
+        grid-template-columns: 1fr;
+        justify-items: center;
+      }
+      .studio-panel {
+        width: 100%;
+        max-width: 440px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="studio-shell">
+    <!-- External Studio Controls -->
+    <aside class="studio-panel" aria-label="Kontrol simulasi Android">
+      <div class="studio-brand">
+        <svg viewBox="0 0 32 32" width="34" height="34" aria-hidden="true">
+          <rect width="32" height="32" rx="6" fill="#231911"/>
+          <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+          <circle cx="7" cy="16" r="1.4" fill="#E08354"/>
+          <circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+          <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+          <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+        </svg>
+        <div>
+          <h1>Lontar Android v4.2</h1>
+          <p>Simulasi interaktif dari XML &amp; Kotlin</p>
+        </div>
+      </div>
+
+      <div class="control-section">
+        <span class="control-label">Tema Perangkat</span>
+        <div class="segmented-row" role="group" aria-label="Pilih tema Android">
+          <button type="button" id="ctl-theme-light" class="studio-btn" aria-pressed="true">
+            <span>Naskah Siang</span>
+          </button>
+          <button type="button" id="ctl-theme-dark" class="studio-btn" aria-pressed="false">
+            <span>Jelaga Kemiri</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="control-section">
+        <span class="control-label">Layar Android</span>
+        <div class="screen-grid" role="group" aria-label="Pilih layar simulasi">
+          <button type="button" class="studio-btn" data-screen="chat" aria-pressed="true">
+            <span>Obrolan Editorial</span>
+            <span class="studio-btn-sub">item_chat_message</span>
+          </button>
+          <button type="button" class="studio-btn" data-screen="welcome" aria-pressed="false">
+            <span>Sesi Kosong (Welcome)</span>
+            <span class="studio-btn-sub">welcomeEmptyState</span>
+          </button>
+          <button type="button" class="studio-btn" data-screen="setup" aria-pressed="false">
+            <span>Onboarding Setup</span>
+            <span class="studio-btn-sub">setupOnboarding</span>
+          </button>
+          <button type="button" class="studio-btn" data-screen="biometric" aria-pressed="false">
+            <span>Kunci Biometrik</span>
+            <span class="studio-btn-sub">biometricLock</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="control-section">
+        <span class="control-label">Uji State Cepat</span>
+        <div class="segmented-row">
+          <button type="button" id="ctl-offline" class="studio-btn" aria-pressed="false">
+            <span>Banner Offline</span>
+          </button>
+          <button type="button" id="ctl-stream" class="studio-btn" aria-pressed="false">
+            <span>Simulasi Stream</span>
+          </button>
+        </div>
+      </div>
+
+      <p class="studio-hint">
+        Semua tombol di dalam layar ponsel aktif: ketuk menu kiri untuk drawer sesi, ketuk nama model untuk top-sheet <code>sheet_model_picker</code>, ketuk <code>+</code> untuk lampiran, atau kirim pesan langsung. Font dimuat langsung dari <code>res/font/*.ttf</code>.
+      </p>
+    </aside>
+
+    <!-- Android Handset Frame -->
+    <section class="device-stage" aria-label="Pratinjau perangkat Android">
+      <div class="phone-hardware">
+        <span class="hw-btn-right hw-vol" aria-hidden="true"></span>
+        <span class="hw-btn-right hw-pwr" aria-hidden="true"></span>
+
+        <div class="phone-screen" id="phone-screen">
+          <div class="phone-camera-cutout" aria-hidden="true"></div>
+
+          <!-- Android Status Bar (synthetic furniture approximation) -->
+          <div class="android-status-bar" id="android-status-bar">
+            <span>16:42</span>
+            <span class="status-icons" aria-hidden="true">
+              <svg width="13" height="11" viewBox="0 0 16 12" fill="currentColor">
+                <rect x="0" y="7" width="2.5" height="5" rx="0.6"/>
+                <rect x="4" y="5" width="2.5" height="7" rx="0.6"/>
+                <rect x="8" y="3" width="2.5" height="9" rx="0.6"/>
+                <rect x="12" y="0" width="2.5" height="12" rx="0.6"/>
+              </svg>
+              <span>5G</span>
+              <svg width="18" height="10" viewBox="0 0 22 12" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="1" y="1.5" width="17" height="9" rx="2"/>
+                <rect x="3" y="3.5" width="12" height="5" rx="0.8" fill="currentColor" stroke="none"/>
+                <rect x="19" y="4" width="2" height="4" rx="0.8" fill="currentColor" stroke="none"/>
+              </svg>
+            </span>
+          </div>
+
+          <div class="android-viewport">
+            <!-- Floating In-App Notice -->
+            <div class="a-floating-notice" id="a-notice" role="status" aria-live="polite"></div>
+
+            <!-- SCREEN 1: MAIN WORKSPACE (Chat & Empty Welcome) -->
+            <div id="screen-workspace" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+              <header class="a-topbar">
+                <button type="button" class="a-icon-btn" id="a-btn-sidebar" aria-label="Buka sidebar sesi">
+                  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>
+                  </svg>
+                </button>
+                <button type="button" class="a-model-selector" id="a-btn-model" aria-label="Pilih model aktif">
+                  <span class="a-model-name" id="a-active-model">gemini-3.5-flash-lite</span>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"/>
+                  </svg>
+                </button>
+                <button type="button" class="a-compact-btn" id="a-btn-compact">Ringkas</button>
+              </header>
+
+              <div class="a-offline-banner hidden" id="a-offline-banner">
+                Perangkat offline. Riwayat chat tetap bisa dibaca, tetapi kirim prompt butuh internet.
+              </div>
+
+              <div class="a-status-banner hidden" id="a-status-banner">
+                <span id="a-status-text">Streaming gemini-3.5-flash-lite... 1.2s</span>
+                <button type="button" class="a-stop-link" id="a-btn-stop-banner">Hentikan</button>
+              </div>
+
+              <!-- Messages / Welcome Feed -->
+              <div class="a-chat-scroll" id="a-chat-scroll"></div>
+
+              <!-- Attachment Chips -->
+              <div class="a-att-strip hidden" id="a-att-strip"></div>
+
+              <!-- Composer Bar -->
+              <div class="a-composer-wrap">
+                <div id="a-queue-strip" class="hidden" style="display:flex;flex-direction:column;gap:4px;"></div>
+
+                <form class="a-composer-bar" id="a-chat-form">
+                  <button type="button" class="a-composer-icon" id="a-btn-attach" aria-label="Tambah lampiran">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+                      <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                  </button>
+                  <input type="text" class="a-composer-input" id="a-prompt-input" placeholder="Tulis pesan untuk Lontar..." autocomplete="off">
+                  <button type="button" class="a-composer-icon muted" id="a-btn-mic" aria-label="Dikte suara">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                      <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                      <line x1="12" y1="19" x2="12" y2="23"/>
+                    </svg>
+                  </button>
+                  <button type="submit" class="a-send-btn" id="a-btn-send" aria-label="Kirim pesan">
+                    <svg id="a-send-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>
+                    </svg>
+                  </button>
+                </form>
+                <div class="a-telemetry" id="a-telemetry">gemini · gemini-3.5-flash-lite · 730 tok (↑420 ↓310)</div>
+              </div>
+            </div>
+
+            <!-- SCREEN 2: FIRST-RUN SETUP ONBOARDING -->
+            <div id="screen-setup" class="a-full-screen hidden">
+              <div class="a-setup-top">
+                <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+                  <rect width="32" height="32" rx="6" fill="#231911"/>
+                  <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+                  <circle cx="7" cy="16" r="1.4" fill="#E08354"/><circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+                  <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+                  <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+                </svg>
+                <span>Lontar Mobile</span>
+              </div>
+
+              <div class="a-cord-rule" style="margin-top:22px;">
+                <span class="a-cord-hole"></span>
+                <span class="a-cord-line"></span>
+                <svg viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
+                  <rect width="32" height="32" rx="6" fill="#231911"/>
+                  <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+                  <circle cx="7" cy="16" r="1.4" fill="#E08354"/><circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+                  <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+                  <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+                </svg>
+                <span class="a-cord-line"></span>
+                <span class="a-cord-hole"></span>
+              </div>
+
+              <h2 class="a-setup-title">Siapkan Kredensial Lontar</h2>
+              <p class="a-setup-sub">
+                Impor paket lontar1. atau file .lontar terenkripsi dari Lontar CLI atau Web sebelum masuk ke ruang obrolan.
+              </p>
+
+              <div class="a-card">
+                <span class="a-card-label">1. Pilih berkas .lontar atau tempel paket</span>
+                <div class="a-btn-row">
+                  <button type="button" class="a-btn-tonal" id="a-setup-pick">Pilih .lontar</button>
+                  <button type="button" class="a-btn-outline" id="a-setup-qr">Pindai QR</button>
+                </div>
+                <textarea class="a-input mono" rows="3" id="a-setup-bundle" placeholder="Tempel string lontar1...."></textarea>
+
+                <span class="a-card-label">2. Masukkan PIN enkripsi paket</span>
+                <input type="password" class="a-input" id="a-setup-pin" placeholder="PIN minimal 4 karakter" value="2468">
+
+                <button type="button" class="a-btn-primary" id="a-setup-activate">Aktifkan &amp; Buka Chat</button>
+              </div>
+              <p style="font-size:11px;color:var(--a-text-secondary);text-align:center;margin-top:12px;">
+                Kunci disimpan di EncryptedSharedPreferences lokal. Tanpa server akun atau pelacak.
+              </p>
+            </div>
+
+            <!-- SCREEN 3: BIOMETRIC LOCK -->
+            <div id="screen-biometric" class="a-bio-screen hidden">
+              <svg viewBox="0 0 32 32" width="58" height="58" aria-hidden="true">
+                <rect width="32" height="32" rx="6" fill="#231911"/>
+                <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+                <circle cx="7" cy="16" r="1.4" fill="#E08354"/><circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+                <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+                <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+              </svg>
+              <h2>Lontar Terkunci</h2>
+              <p>Autentikasi biometrik atau PIN perangkat untuk membuka sesi dan kredensial lokal.</p>
+              <button type="button" class="a-btn-primary" id="a-btn-unlock" style="padding:0 28px;">Buka Kunci</button>
+            </div>
+
+            <!-- SCRIM FOR DRAWER & SHEETS -->
+            <div class="a-overlay-scrim" id="a-scrim"></div>
+
+            <!-- LEFT SIDEBAR DRAWER (sidebarDrawer) -->
+            <aside class="a-drawer" id="a-drawer" aria-label="Sesi Lontar">
+              <div class="a-drawer-head">
+                <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
+                  <rect width="32" height="32" rx="6" fill="#231911"/>
+                  <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+                  <circle cx="7" cy="16" r="1.4" fill="#E08354"/><circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+                  <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+                  <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+                </svg>
+                <h3>Sesi Lontar</h3>
+                <button type="button" class="a-composer-icon muted" id="a-btn-close-drawer" aria-label="Tutup sidebar">×</button>
+              </div>
+              <button type="button" class="a-btn-primary" id="a-btn-new-session" style="height:42px;">+ Sesi Baru</button>
+              <input type="search" class="a-input" id="a-search-sessions" placeholder="Cari sesi atau isi chat...">
+              <div class="a-sess-list" id="a-sess-list"></div>
+              <div style="border-top:1px solid var(--a-border);padding-top:10px;display:flex;flex-direction:column;gap:6px;">
+                <button type="button" class="a-btn-tonal" id="a-btn-drawer-import" style="height:40px;font-size:12px;">Impor / Sync lontar1.</button>
+                <button type="button" class="a-btn-outline" id="a-btn-drawer-settings" style="height:40px;font-size:12px;">Pengaturan</button>
+              </div>
+            </aside>
+
+            <!-- TOP SHEET: MODEL PICKER (sheet_model_picker.xml) -->
+            <div class="a-top-sheet" id="a-sheet-models" role="dialog" aria-label="Pilih Provider dan Model">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <div>
+                  <h3 class="a-sheet-title" style="font-size:18px;">Pilih Provider &amp; Model</h3>
+                  <p style="font-size:11.5px;color:var(--a-text-secondary);">Pilih dari daftar tersinkronisasi.</p>
+                </div>
+                <button type="button" class="a-btn-tonal" id="a-btn-load-models" style="height:36px;padding:0 11px;font-size:11.5px;">Muat /models</button>
+              </div>
+              <input type="search" class="a-input" id="a-model-search" placeholder="Cari nama model atau provider...">
+              <div class="a-chip-row" id="a-provider-chips"></div>
+              <div id="a-model-list" style="display:flex;flex-direction:column;gap:7px;overflow-y:auto;max-height:240px;"></div>
+              <div class="a-sheet-handle" style="margin-top:4px;margin-bottom:0;"></div>
+            </div>
+
+            <!-- BOTTOM SHEET: ATTACH SOURCE (sheet_attach_source.xml) -->
+            <div class="a-bottom-sheet" id="a-sheet-attach" role="dialog" aria-label="Tambahkan Lampiran">
+              <div class="a-sheet-handle"></div>
+              <div>
+                <h3 class="a-sheet-title">Tambahkan Lampiran</h3>
+                <p style="font-size:12px;color:var(--a-text-secondary);margin-top:2px;">
+                  Pilih foto kamera, galeri, audio, atau dokumen (.docx, PDF, kode).
+                </p>
+              </div>
+              <div class="a-attach-grid">
+                <button type="button" class="a-attach-tile" data-attach="foto-catatan.jpg (IMAGE · 420 KB)">
+                  <strong style="color:var(--a-primary);font-size:13px;">Kamera</strong>
+                  <span style="font-size:11px;color:var(--a-text-secondary);">Ambil foto baru</span>
+                </button>
+                <button type="button" class="a-attach-tile" data-attach="diagram-arsitektur.png (IMAGE · 310 KB)">
+                  <strong style="color:var(--a-primary);font-size:13px;">Galeri</strong>
+                  <span style="font-size:11px;color:var(--a-text-secondary);">Foto &amp; Video</span>
+                </button>
+                <button type="button" class="a-attach-tile" data-attach="rekaman-diskusi.m4a (AUDIO · 1.2 MB)">
+                  <strong style="color:var(--a-accent-rust);font-size:13px;">Audio</strong>
+                  <span style="font-size:11px;color:var(--a-text-secondary);">MP3, WAV, M4A</span>
+                </button>
+                <button type="button" class="a-attach-tile" data-attach="laporan-bab4.pdf (PDF · ~2.4k tok)">
+                  <strong style="color:var(--a-accent-rust);font-size:13px;">File &amp; Video</strong>
+                  <span style="font-size:11px;color:var(--a-text-secondary);">DOCX, PDF, Kode</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- BOTTOM SHEET: SETTINGS (sheet_settings.xml) -->
+            <div class="a-bottom-sheet" id="a-sheet-settings" role="dialog" aria-label="Pengaturan Lontar">
+              <div class="a-sheet-handle"></div>
+              <h3 class="a-sheet-title">Pengaturan Lontar</h3>
+              <div style="padding:12px 14px;border-radius:8px;background:var(--a-primary-container);border:1px solid var(--a-primary-border);">
+                <div style="font-size:12.5px;font-weight:700;color:var(--a-on-primary-container);">Kredensial Terenkripsi</div>
+                <div style="font-size:11.5px;color:var(--a-text-primary);margin-top:3px;">4 provider aktif · EncryptedSharedPreferences lokal</div>
+              </div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--a-text-secondary);">Konfigurasi &amp; Bahasa</div>
+              <div class="a-settings-group">
+                <button type="button" class="a-settings-row" id="a-set-import">
+                  <strong style="color:var(--a-primary);">Impor / Sinkronisasi Paket lontar1.</strong><span>›</span>
+                </button>
+                <button type="button" class="a-settings-row" id="a-set-models">
+                  <span>Pilih Model &amp; Muat /models</span><span>›</span>
+                </button>
+                <button type="button" class="a-settings-row" id="a-set-legal">
+                  <span>Privasi, Ketentuan &amp; Pengembang</span><span>›</span>
+                </button>
+              </div>
+              <div style="font-size:11.5px;font-weight:700;color:var(--a-text-secondary);">Perilaku API</div>
+              <div class="a-settings-group">
+                <label class="a-settings-row">
+                  <span>Auto-failover API (429/timeout)</span>
+                  <input type="checkbox" checked style="accent-color:var(--a-primary);width:17px;height:17px;">
+                </label>
+                <label class="a-settings-row">
+                  <span>Notifikasi selesai generate</span>
+                  <input type="checkbox" checked style="accent-color:var(--a-primary);width:17px;height:17px;">
+                </label>
+                <label class="a-settings-row">
+                  <span>Kunci Biometrik / PIN Perangkat</span>
+                  <input type="checkbox" id="a-sw-bio" style="accent-color:var(--a-primary);width:17px;height:17px;">
+                </label>
+              </div>
+            </div>
+
+            <!-- BOTTOM SHEET: LEGAL (sheet_legal.xml) -->
+            <div class="a-bottom-sheet" id="a-sheet-legal" role="dialog" aria-label="Privasi dan Pengembang">
+              <div class="a-sheet-handle"></div>
+              <h3 class="a-sheet-title">Privasi, Ketentuan &amp; Pengembang</h3>
+              <div style="padding:12px;border-radius:8px;border:1px solid var(--a-border);background:var(--a-bg-dark);font-size:12px;line-height:1.5;color:var(--a-text-secondary);">
+                Lontar Mobile bersifat import-only tanpa server akun atau pelacak. API key disimpan lokal di Android EncryptedSharedPreferences dan dikirim langsung via HTTPS ke penyedia AI aktif.
+              </div>
+              <div style="padding:12px;border-radius:8px;background:var(--a-primary-container);border:1px solid var(--a-primary-border);font-size:12px;line-height:1.5;">
+                <strong style="color:var(--a-on-primary-container);display:block;margin-bottom:4px;">Identitas Proyek 2 D4TI ULBI Bandung 2026</strong>
+                Ahmad Zakky Nurfauzan (NPM: 714250028)<br>Izat Ibrahimovic Irawan (NPM: 714250024)
+              </div>
+              <button type="button" class="a-btn-primary" id="a-btn-close-legal">Tutup</button>
+            </div>
+          </div>
+
+          <!-- Android Gesture Navigation Bar -->
+          <div class="android-nav-bar" aria-hidden="true">
+            <span class="android-nav-pill"></span>
+          </div>
+        </div>
+      </div>
+
+      <p class="frame-caption">
+        Simulasi layar Android 392 × 812 dp (aproksimasi bezel) · Token &amp; font asli dari crootagent-mobile v4.2
+      </p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const noticeEl = document.getElementById('a-notice');
+      const chatScroll = document.getElementById('a-chat-scroll');
+      const statusBanner = document.getElementById('a-status-banner');
+      const statusText = document.getElementById('a-status-text');
+      const offlineBanner = document.getElementById('a-offline-banner');
+      const attStrip = document.getElementById('a-att-strip');
+      const queueStrip = document.getElementById('a-queue-strip');
+      const telemetryEl = document.getElementById('a-telemetry');
+      const activeModelEl = document.getElementById('a-active-model');
+      const promptInput = document.getElementById('a-prompt-input');
+      const sendBtn = document.getElementById('a-btn-send');
+      const sendIcon = document.getElementById('a-send-icon');
+
+      let currentScreen = 'chat';
+      let activeProvider = 'gemini';
+      let activeModel = 'gemini-3.5-flash-lite';
+      let activeFilterProv = 'Semua';
+      let isStreaming = false;
+      let streamTimer = null;
+      let noticeTimer = null;
+      let thinkingExpanded = false;
+      let attachments = [];
+      let promptQueue = [];
+
+      const MODELS = [
+        { group: 'Recent', provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+        { group: 'Recent', provider: 'deepseek', model: 'deepseek-flash' },
+        { group: 'Provider Bawaan', provider: 'groq', model: 'llama-3.3-70b-versatile' },
+        { group: 'Provider Bawaan', provider: 'openrouter', model: 'qwen/qwen3-coder:free' },
+        { group: 'Provider Bawaan', provider: 'mistral', model: 'mistral-small-latest' },
+      ];
+
+      let sessions = [
+        { id: 's1', title: 'Audit Failover 429 & Guard 32k', msgs: 2, provider: 'gemini', pinned: true },
+        { id: 's2', title: 'Ringkasan PDF Bab 4 Laporan', msgs: 4, provider: 'groq', pinned: false },
+        { id: 's3', title: 'Refaktor Skema Room v2', msgs: 6, provider: 'openrouter', pinned: false },
+      ];
+      let activeSessionId = 's1';
+
+      let messages = [
+        {
+          id: 'm1',
+          role: 'user',
+          text: 'Jelaskan singkat mekanisme failover HTTP 429 dan pemulihan konteks 32k di Lontar Android.',
+          time: '16:40'
+        },
+        {
+          id: 'm2',
+          role: 'assistant',
+          model: 'gemini-3.5-flash-lite',
+          thinking: 'Memeriksa alur AgentRepository.kt: rotasi provider aktif saat status 429/503, pencatatan batas konteks 32k, dan pemadatan riwayat sebelum kirim ulang.',
+          tokens: '730 tok (↑420 ↓310) · 1.4s',
+          time: '16:41',
+          rich: true
+        }
+      ];
+
+      function showNotice(text) {
+        noticeEl.textContent = text;
+        noticeEl.classList.add('show');
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => noticeEl.classList.remove('show'), 2200);
+      }
+
+      function closeAllOverlays() {
+        document.getElementById('a-scrim').classList.remove('open');
+        document.getElementById('a-drawer').classList.remove('open');
+        document.getElementById('a-sheet-models').classList.remove('open');
+        document.getElementById('a-sheet-attach').classList.remove('open');
+        document.getElementById('a-sheet-settings').classList.remove('open');
+        document.getElementById('a-sheet-legal').classList.remove('open');
+      }
+
+      function openOverlay(id) {
+        closeAllOverlays();
+        document.getElementById('a-scrim').classList.add('open');
+        document.getElementById(id).classList.add('open');
+      }
+
+      function setTheme(theme) {
+        root.setAttribute('data-phone-theme', theme);
+        document.getElementById('ctl-theme-light').setAttribute('aria-pressed', String(theme === 'light'));
+        document.getElementById('ctl-theme-dark').setAttribute('aria-pressed', String(theme === 'dark'));
+      }
+
+      function setScreen(screen) {
+        currentScreen = screen;
+        closeAllOverlays();
+        document.querySelectorAll('[data-screen]').forEach((b) => {
+          b.setAttribute('aria-pressed', String(b.dataset.screen === screen));
+        });
+        const ws = document.getElementById('screen-workspace');
+        const setup = document.getElementById('screen-setup');
+        const bio = document.getElementById('screen-biometric');
+        const sb = document.getElementById('android-status-bar');
+
+        ws.classList.toggle('hidden', screen !== 'chat' && screen !== 'welcome');
+        setup.classList.toggle('hidden', screen !== 'setup');
+        bio.classList.toggle('hidden', screen !== 'biometric');
+        sb.classList.toggle('on-canvas', screen === 'setup' || screen === 'biometric');
+        renderMessages();
+      }
+
+      function renderMessages() {
+        chatScroll.innerHTML = '';
+        if (currentScreen === 'welcome' || messages.length === 0) {
+          chatScroll.innerHTML = `
+            <div class="a-welcome">
+              <div class="a-cord-rule">
+                <span class="a-cord-hole"></span>
+                <span class="a-cord-line"></span>
+                <svg viewBox="0 0 32 32" width="48" height="48" aria-hidden="true">
+                  <rect width="32" height="32" rx="6" fill="#231911"/>
+                  <rect x="3" y="4" width="26" height="24" rx="2" fill="none" stroke="#8E3B1F" stroke-width="1.2"/>
+                  <circle cx="7" cy="16" r="1.4" fill="#E08354"/><circle cx="25" cy="16" r="1.4" fill="#E08354"/>
+                  <path d="M11 9.5h2.6v10.4h7.4v2.6H11V9.5z" fill="#F3E9D6"/>
+                  <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
+                </svg>
+                <span class="a-cord-line"></span>
+                <span class="a-cord-hole"></span>
+              </div>
+              <h2>Mau bangun apa hari ini?</h2>
+              <p>Ketuk model di atas untuk berganti atau lampirkan dokumen lewat +</p>
+            </div>`;
+          return;
+        }
+
+        messages.forEach((msg) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'a-msg-wrap ' + msg.role;
+          if (msg.role === 'user') {
+            wrap.innerHTML = `
+              <div class="a-msg-card user">
+                <div class="a-msg-head">
+                  <span class="a-dot-hollow" aria-hidden="true"></span>
+                  <span class="a-role-user">Anda</span>
+                </div>
+                <div class="a-prose"></div>
+                <div class="a-msg-footer">
+                  <button type="button" class="a-msg-action" data-edit="${msg.id}">Edit</button>
+                  <button type="button" class="a-msg-action primary" data-copy="${msg.id}">Salin</button>
+                  <span class="a-msg-time">${msg.time}</span>
+                </div>
+              </div>`;
+            wrap.querySelector('.a-prose').textContent = msg.text;
+          } else {
+            const card = document.createElement('div');
+            card.className = 'a-msg-card assistant';
+            let bodyHtml = '';
+            if (msg.thinking) {
+              bodyHtml += `
+                <button type="button" class="a-thinking-btn" id="btn-think-${msg.id}">
+                  Proses Berpikir (${thinkingExpanded ? '▾' : '▸'})
+                </button>
+                <div class="a-thinking-body ${thinkingExpanded ? '' : 'hidden'}" id="think-body-${msg.id}"></div>`;
+            }
+            if (msg.rich) {
+              bodyHtml += `
+                <div class="a-md-h">Alur Ketahanan Android v4.2</div>
+                <ul class="a-md-ul">
+                  <li><strong>Failover 429:</strong> <span class="a-inline-code">AgentRepository</span> berpindah otomatis ke provider sehat berikutnya dan mencatat alasan perpindahan.</li>
+                  <li><strong>Guard 32k:</strong> Lampiran dan riwayat menengah dipadatkan saat endpoint mengembalikan error batas konteks.</li>
+                </ul>
+                <div class="a-table-slab">
+                  <table class="a-table">
+                    <thead><tr><th>Komponen</th><th>Pemicu</th><th>Tindakan</th></tr></thead>
+                    <tbody>
+                      <tr><td><span class="a-inline-code">LlmApiService</span></td><td>HTTP 429/503</td><td>Rotasi provider</td></tr>
+                      <tr><td><span class="a-inline-code">Room v2</span></td><td>Sesi besar</td><td>Tabel ternormalisasi</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="a-code-slab">
+                  <div class="a-code-head">
+                    <span>kotlin</span>
+                    <button type="button" class="a-code-copy" data-copy-code="1">Salin</button>
+                  </div>
+                  <pre class="a-code-pre"><span class="syn-kw">fun</span> <span class="syn-fn">nextHealthyProvider</span>(err: <span class="syn-type">Int</span>): <span class="syn-type">String</span> {
+  <span class="syn-kw">if</span> (err == <span class="syn-num">429</span>) <span class="syn-kw">return</span> <span class="syn-str">"groq"</span>
+  <span class="syn-kw">return</span> activeProvider
+}</pre>
+                </div>`;
+            } else {
+              bodyHtml += `<div class="a-prose" data-plain="1"></div>`;
+            }
+
+            card.innerHTML = `
+              <div class="a-msg-head">
+                <span class="a-dot-solid" aria-hidden="true"></span>
+                <span class="a-role-assistant">Lontar</span>
+                <span class="a-model-tag">[${msg.model || activeModel}]</span>
+              </div>
+              ${bodyHtml}
+              <div class="a-msg-footer">
+                <span class="a-tok-meta">${msg.tokens || ''}</span>
+                <button type="button" class="a-msg-action" data-regen="${msg.id}">Ulangi</button>
+                <button type="button" class="a-msg-action" data-speak="${msg.id}">Baca</button>
+                <button type="button" class="a-msg-action primary" data-copy="${msg.id}">Salin</button>
+                <span class="a-msg-time">${msg.time}</span>
+              </div>`;
+            if (msg.thinking) {
+              card.querySelector(`#think-body-${msg.id}`).textContent = msg.thinking;
+              card.querySelector(`#btn-think-${msg.id}`).addEventListener('click', () => {
+                thinkingExpanded = !thinkingExpanded;
+                renderMessages();
+              });
+            }
+            if (!msg.rich) {
+              card.querySelector('[data-plain="1"]').textContent = msg.text;
+            }
+            wrap.appendChild(card);
+          }
+          chatScroll.appendChild(wrap);
+        });
+
+        chatScroll.querySelectorAll('[data-copy]').forEach((b) => {
+          b.addEventListener('click', () => showNotice('Pesan disalin ke papan klip'));
+        });
+        chatScroll.querySelectorAll('[data-copy-code]').forEach((b) => {
+          b.addEventListener('click', () => showNotice('Blok kode kotlin disalin'));
+        });
+        chatScroll.querySelectorAll('[data-speak]').forEach((b) => {
+          b.addEventListener('click', () => showNotice('Membaca balasan via Android TTS'));
+        });
+        chatScroll.querySelectorAll('[data-regen]').forEach((b) => {
+          b.addEventListener('click', () => startSimulatedStream('Mengulang jawaban dengan model ' + activeModel + '...'));
+        });
+        chatScroll.querySelectorAll('[data-edit]').forEach((b) => {
+          b.addEventListener('click', () => {
+            const m = messages.find((x) => x.id === b.dataset.edit);
+            if (m) {
+              promptInput.value = m.text;
+              promptInput.focus();
+            }
+          });
+        });
+
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+      }
+
+      function renderSessions(query = '') {
+        const list = document.getElementById('a-sess-list');
+        const q = query.trim().toLowerCase();
+        const filtered = sessions.filter((s) => !q || s.title.toLowerCase().includes(q));
+        list.innerHTML = '';
+        filtered.forEach((s) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'a-sess-row' + (s.id === activeSessionId ? ' active' : '');
+          btn.innerHTML = `
+            <span class="a-dot-solid" style="visibility:${s.id === activeSessionId ? 'visible' : 'hidden'};"></span>
+            <div style="flex:1;min-width:0;">
+              <div class="a-sess-title">
+                ${s.pinned ? '<span class="a-pin-tag">PIN</span>' : ''}
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
+              </div>
+              <div class="a-sess-meta">${s.msgs} pesan · ${s.provider}</div>
+            </div>`;
+          btn.querySelector('.a-sess-title span:last-child').textContent = s.title;
+          btn.addEventListener('click', () => {
+            activeSessionId = s.id;
+            closeAllOverlays();
+            setScreen('chat');
+            showNotice('Membuka sesi: ' + s.title);
+          });
+          list.appendChild(btn);
+        });
+      }
+
+      function renderModels(query = '') {
+        const chips = document.getElementById('a-provider-chips');
+        const provs = ['Semua', 'gemini', 'groq', 'openrouter', 'deepseek', 'mistral'];
+        chips.innerHTML = '';
+        provs.forEach((p) => {
+          const c = document.createElement('button');
+          c.type = 'button';
+          c.className = 'a-chip' + (activeFilterProv === p ? ' active' : '');
+          c.textContent = p;
+          c.addEventListener('click', () => {
+            activeFilterProv = p;
+            renderModels(document.getElementById('a-model-search').value);
+          });
+          chips.appendChild(c);
+        });
+
+        const list = document.getElementById('a-model-list');
+        const q = query.trim().toLowerCase();
+        const filtered = MODELS.filter((m) =>
+          (activeFilterProv === 'Semua' || m.provider === activeFilterProv) &&
+          (!q || m.model.toLowerCase().includes(q) || m.provider.toLowerCase().includes(q))
+        );
+        list.innerHTML = '';
+        filtered.forEach((m) => {
+          const isAct = m.model === activeModel && m.provider === activeProvider;
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'a-model-item' + (isAct ? ' active' : '');
+          b.innerHTML = `
+            <div style="min-width:0;">
+              <div style="font-family:var(--font-mono);font-size:12.5px;font-weight:700;color:var(--a-text-primary);">${m.model}</div>
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--a-text-secondary);margin-top:2px;">${m.provider} · ${m.group}</div>
+            </div>
+            <span style="color:var(--a-primary);font-weight:700;">${isAct ? '✓' : ''}</span>`;
+          b.addEventListener('click', () => {
+            activeProvider = m.provider;
+            activeModel = m.model;
+            activeModelEl.textContent = m.model;
+            telemetryEl.textContent = `${m.provider} · ${m.model} · 730 tok (↑420 ↓310)`;
+            closeAllOverlays();
+            showNotice(`Model aktif: ${m.provider}/${m.model}`);
+          });
+          list.appendChild(b);
+        });
+      }
+
+      function renderAttachments() {
+        attStrip.innerHTML = '';
+        attStrip.classList.toggle('hidden', attachments.length === 0);
+        attachments.forEach((name, idx) => {
+          const chip = document.createElement('div');
+          chip.className = 'a-att-chip';
+          chip.innerHTML = `<span></span><button type="button" class="a-att-del" aria-label="Hapus lampiran">×</button>`;
+          chip.querySelector('span').textContent = name;
+          chip.querySelector('button').addEventListener('click', () => {
+            attachments.splice(idx, 1);
+            renderAttachments();
+          });
+          attStrip.appendChild(chip);
+        });
+      }
+
+      function renderQueue() {
+        queueStrip.innerHTML = '';
+        queueStrip.classList.toggle('hidden', promptQueue.length === 0);
+        promptQueue.forEach((qText, idx) => {
+          const row = document.createElement('div');
+          row.className = 'a-queue-row';
+          row.innerHTML = `<span class="a-queue-text"></span><button type="button" class="a-queue-btn">Edit</button><button type="button" class="a-queue-btn" style="color:var(--a-text-secondary);">×</button>`;
+          row.querySelector('.a-queue-text').textContent = `#${idx + 1} ${qText}`;
+          row.querySelectorAll('button')[0].addEventListener('click', () => {
+            promptQueue.splice(idx, 1);
+            promptInput.value = qText;
+            promptInput.focus();
+            renderQueue();
+          });
+          row.querySelectorAll('button')[1].addEventListener('click', () => {
+            promptQueue.splice(idx, 1);
+            renderQueue();
+          });
+          queueStrip.appendChild(row);
+        });
+      }
+
+      function setStreamingUi(active) {
+        isStreaming = active;
+        document.getElementById('ctl-stream').setAttribute('aria-pressed', String(active));
+        statusBanner.classList.toggle('hidden', !active);
+        sendBtn.classList.toggle('stop', active);
+        sendIcon.innerHTML = active
+          ? '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>'
+          : '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>';
+      }
+
+      function startSimulatedStream(replyText) {
+        clearInterval(streamTimer);
+        if (currentScreen !== 'chat') setScreen('chat');
+        setStreamingUi(true);
+        let elapsed = 0.2;
+        statusText.textContent = `Streaming ${activeModel}... ${elapsed.toFixed(1)}s`;
+        const draftId = 'm-' + Date.now();
+        messages.push({
+          id: draftId,
+          role: 'assistant',
+          model: activeModel,
+          text: '',
+          tokens: '',
+          time: '16:42',
+          rich: false
+        });
+        const words = replyText.split(' ');
+        let wi = 0;
+        streamTimer = setInterval(() => {
+          elapsed += 0.25;
+          statusText.textContent = `Streaming ${activeModel}... ${elapsed.toFixed(1)}s`;
+          const target = messages.find((m) => m.id === draftId);
+          if (!target) return;
+          wi += 3;
+          target.text = words.slice(0, wi).join(' ');
+          renderMessages();
+          if (wi >= words.length) {
+            clearInterval(streamTimer);
+            target.tokens = `245 tok (↑120 ↓125) · ${elapsed.toFixed(1)}s`;
+            setStreamingUi(false);
+            renderMessages();
+            if (promptQueue.length > 0) {
+              const next = promptQueue.shift();
+              renderQueue();
+              sendUserMessage(next);
+            }
+          }
+        }, 250);
+      }
+
+      function sendUserMessage(text) {
+        const clean = text.trim();
+        if (!clean && attachments.length === 0) return;
+        if (isStreaming) {
+          promptQueue.push(clean || '[Lampiran]');
+          promptInput.value = '';
+          renderQueue();
+          showNotice(`Prompt masuk antrean (#${promptQueue.length})`);
+          return;
+        }
+        if (currentScreen !== 'chat') setScreen('chat');
+        const attSuffix = attachments.length ? `\n[Lampiran: ${attachments.join(', ')}]` : '';
+        messages.push({
+          id: 'u-' + Date.now(),
+          role: 'user',
+          text: clean + attSuffix,
+          time: '16:42'
+        });
+        attachments = [];
+        promptInput.value = '';
+        renderAttachments();
+        renderMessages();
+        startSimulatedStream(
+          `Balasan simulasi dari ${activeProvider}/${activeModel} pada tata letak Lembar Naskah Editorial Android. Teks mengalir lebar penuh di atas permukaan hangat tanpa gelembung berat, sementara metadata token dan tombol aksi 40dp tetap rapi di bagian bawah.`
+        );
+      }
+
+      /* Wire External Studio Controls */
+      document.getElementById('ctl-theme-light').addEventListener('click', () => setTheme('light'));
+      document.getElementById('ctl-theme-dark').addEventListener('click', () => setTheme('dark'));
+      document.querySelectorAll('[data-screen]').forEach((btn) => {
+        btn.addEventListener('click', () => setScreen(btn.dataset.screen));
+      });
+      document.getElementById('ctl-offline').addEventListener('click', (e) => {
+        const next = offlineBanner.classList.contains('hidden');
+        offlineBanner.classList.toggle('hidden', !next);
+        e.currentTarget.setAttribute('aria-pressed', String(next));
+      });
+      document.getElementById('ctl-stream').addEventListener('click', () => {
+        if (isStreaming) {
+          clearInterval(streamTimer);
+          setStreamingUi(false);
+          showNotice('Streaming dihentikan');
+        } else {
+          startSimulatedStream('Mensimulasikan streaming SSE langsung pada Lontar Android v4.2 dengan pembaruan incremental di RecyclerView.');
+        }
+      });
+
+      /* Wire Phone Interactive Controls */
+      document.getElementById('a-scrim').addEventListener('click', closeAllOverlays);
+      document.getElementById('a-btn-sidebar').addEventListener('click', () => {
+        renderSessions(document.getElementById('a-search-sessions').value);
+        openOverlay('a-drawer');
+      });
+      document.getElementById('a-btn-close-drawer').addEventListener('click', closeAllOverlays);
+      document.getElementById('a-search-sessions').addEventListener('input', (e) => renderSessions(e.target.value));
+      document.getElementById('a-btn-new-session').addEventListener('click', () => {
+        closeAllOverlays();
+        setScreen('welcome');
+        showNotice('Sesi baru dibuat');
+      });
+      document.getElementById('a-btn-drawer-import').addEventListener('click', () => {
+        closeAllOverlays();
+        setScreen('setup');
+      });
+      document.getElementById('a-btn-drawer-settings').addEventListener('click', () => openOverlay('a-sheet-settings'));
+
+      document.getElementById('a-btn-model').addEventListener('click', () => {
+        renderModels(document.getElementById('a-model-search').value);
+        openOverlay('a-sheet-models');
+      });
+      document.getElementById('a-model-search').addEventListener('input', (e) => renderModels(e.target.value));
+      document.getElementById('a-btn-load-models').addEventListener('click', () => showNotice('Memuat daftar /models dari provider aktif...'));
+
+      document.getElementById('a-btn-compact').addEventListener('click', () => showNotice('Sesi diringkas (hemat ~62% token konteks)'));
+      document.getElementById('a-btn-attach').addEventListener('click', () => openOverlay('a-sheet-attach'));
+      document.querySelectorAll('[data-attach]').forEach((tile) => {
+        tile.addEventListener('click', () => {
+          attachments.push(tile.dataset.attach);
+          renderAttachments();
+          closeAllOverlays();
+          showNotice('Lampiran ditambahkan');
+        });
+      });
+
+      document.getElementById('a-btn-mic').addEventListener('click', () => {
+        promptInput.value = 'Tolong periksa arsitektur Room v2 pada modul penyimpanan Android';
+        promptInput.focus();
+        showNotice('Hasil dikte suara diisi ke kolom pesan');
+      });
+
+      document.getElementById('a-btn-stop-banner').addEventListener('click', () => {
+        clearInterval(streamTimer);
+        setStreamingUi(false);
+        showNotice('Generasi dihentikan');
+      });
+
+      document.getElementById('a-chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (isStreaming && !promptInput.value.trim()) {
+          clearInterval(streamTimer);
+          setStreamingUi(false);
+          showNotice('Generasi dihentikan');
+          return;
+        }
+        sendUserMessage(promptInput.value);
+      });
+
+      document.getElementById('a-set-import').addEventListener('click', () => {
+        closeAllOverlays();
+        setScreen('setup');
+      });
+      document.getElementById('a-set-models').addEventListener('click', () => {
+        renderModels();
+        openOverlay('a-sheet-models');
+      });
+      document.getElementById('a-set-legal').addEventListener('click', () => openOverlay('a-sheet-legal'));
+      document.getElementById('a-btn-close-legal').addEventListener('click', closeAllOverlays);
+      document.getElementById('a-sw-bio').addEventListener('change', (e) => {
+        if (e.target.checked) {
+          closeAllOverlays();
+          setScreen('biometric');
+        }
+      });
+
+      document.getElementById('a-setup-pick').addEventListener('click', () => {
+        document.getElementById('a-setup-bundle').value = 'lontar1z.eyJ2IjoyLCJwIjpbImdlbWluaSIsImdyb3EiXX0...';
+        showNotice('Berkas lontar-keys.lontar dimuat');
+      });
+      document.getElementById('a-setup-qr').addEventListener('click', () => {
+        document.getElementById('a-setup-bundle').value = 'lontar1z.QR_SCANNED_BUNDLE_4_PROVIDERS...';
+        showNotice('QR Code lontar1z. terbaca');
+      });
+      document.getElementById('a-setup-activate').addEventListener('click', () => {
+        setScreen('chat');
+        showNotice('Kredensial terenkripsi diaktifkan');
+      });
+      document.getElementById('a-btn-unlock').addEventListener('click', () => {
+        setScreen('chat');
+        showNotice('Kunci biometrik dibuka');
+      });
+
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAllOverlays();
+      });
+
+      renderMessages();
+      renderSessions();
+      renderModels();
+    })();
+  </script>
+</body>
+</html>

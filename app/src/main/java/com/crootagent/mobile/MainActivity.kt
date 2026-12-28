@@ -5,6 +5,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.app.KeyguardManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,6 +17,8 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.media.AudioAttributes
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -47,6 +52,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.GravityCompat
@@ -680,6 +686,9 @@ class MainActivity : AppCompatActivity() {
             )
         )
         view.text = message
+        if (isError && uiPrefs.getBoolean(KEY_NOTIFY_ON_COMPLETE, true)) {
+            com.crootagent.mobile.ui.LontarNotifier.notifyError(this, binding.root, message)
+        }
 
         if (view.visibility != View.VISIBLE) {
             view.alpha = 0f
@@ -819,7 +828,10 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnSend.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            if (viewModel.isLoading.value == true) {
+            val hasPendingInput =
+                binding.etPrompt.text?.isNotBlank() == true ||
+                    viewModel.attachments.value.orEmpty().isNotEmpty()
+            if (viewModel.isLoading.value == true && !hasPendingInput) {
                 viewModel.stopGeneration()
             } else {
                 submitMessage()
@@ -891,6 +903,10 @@ class MainActivity : AppCompatActivity() {
             updateComposerTelemetry()
         }
 
+        viewModel.promptQueue.observe(this) { queue ->
+            renderPromptQueueStrip(queue)
+        }
+
         viewModel.isInitialized.observe(this) { initialized ->
             if (initialized == true) {
                 val ready = viewModel.isConfigured.value == true
@@ -909,15 +925,45 @@ class MainActivity : AppCompatActivity() {
             applyLocalizedChrome(lang, ready, viewModel.isLoading.value == true)
         }
 
+        var wasGenerating = false
+        var lastFailoverBannerKey = ""
         viewModel.isLoading.observe(this) { isLoading ->
             val ready = viewModel.isConfigured.value == true
             val lang = viewModel.language.value ?: "id"
             animateStatusBanner(isLoading)
             applyLocalizedChrome(lang, ready, isLoading)
+            if (isLoading && !wasGenerating) {
+                lastFailoverBannerKey = ""
+            }
+            if (wasGenerating && !isLoading && uiPrefs.getBoolean(KEY_NOTIFY_ON_COMPLETE, true)) {
+                val lastMsg = viewModel.messages.value?.lastOrNull()
+                val endedWithError = lastMsg != null && lastMsg.isUiNotice && (
+                    lastMsg.content.startsWith("Gagal", ignoreCase = true) ||
+                        lastMsg.content.startsWith("Error", ignoreCase = true) ||
+                        lastMsg.content.startsWith("Galat", ignoreCase = true)
+                    )
+                if (endedWithError) {
+                    com.crootagent.mobile.ui.LontarNotifier.notifyError(
+                        this,
+                        binding.root,
+                        lastMsg!!.content
+                    )
+                } else {
+                    sendGenerationDoneNotification()
+                }
+            }
+            wasGenerating = isLoading
         }
 
         viewModel.statusText.observe(this) { status ->
             binding.tvLiveStatus.text = status
+            if (status.startsWith("Failover:") && uiPrefs.getBoolean(KEY_NOTIFY_ON_COMPLETE, true)) {
+                val key = status.substringBefore(" · ").trim()
+                if (key.isNotEmpty() && key != lastFailoverBannerKey) {
+                    lastFailoverBannerKey = key
+                    com.crootagent.mobile.ui.LontarNotifier.notifyFailover(this, binding.root, key)
+                }
+            }
         }
     }
 
@@ -1200,6 +1246,74 @@ class MainActivity : AppCompatActivity() {
             if (parsed.isNotEmpty()) {
                 viewModel.addAttachments(parsed)
             }
+        }
+    }
+
+    private fun renderPromptQueueStrip(items: List<com.crootagent.mobile.ui.viewmodel.QueuedPrompt>) {
+        val ctx = currentThemedContext ?: this
+        binding.queueStripContainer.removeAllViews()
+        binding.queueStripContainer.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        if (items.isEmpty()) return
+
+        val textPrimary = ContextCompat.getColor(ctx, R.color.text_primary)
+        val textSecondary = ContextCompat.getColor(ctx, R.color.text_secondary)
+        val primary = ContextCompat.getColor(ctx, R.color.primary)
+        val padH = dpToPx(10f).toInt()
+        val padV = dpToPx(6f).toInt()
+
+        items.forEachIndexed { idx, item ->
+            val row = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = ContextCompat.getDrawable(ctx, R.drawable.bg_m3_tonal_card)
+                setPadding(padH, padV, padH, padV)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = dpToPx(4f).toInt()
+                }
+            }
+            val tvLabel = TextView(ctx).apply {
+                text = "#${idx + 1} ${item.prompt}" + if (item.attachments.isNotEmpty()) " [+${item.attachments.size}]" else ""
+                setTextColor(textPrimary)
+                textSize = 12f
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val btnEdit = TextView(ctx).apply {
+                text = "Edit"
+                setTextColor(primary)
+                textSize = 12f
+                minHeight = dpToPx(40f).toInt()
+                gravity = android.view.Gravity.CENTER
+                setPadding(dpToPx(10f).toInt(), dpToPx(4f).toInt(), dpToPx(10f).toInt(), dpToPx(4f).toInt())
+                setOnClickListener {
+                    val popped = viewModel.popQueuedForEdit(item.id)
+                    if (popped != null) {
+                        binding.etPrompt.setText(popped)
+                        binding.etPrompt.setSelection(popped.length)
+                        binding.etPrompt.requestFocus()
+                    }
+                }
+            }
+            val btnDel = TextView(ctx).apply {
+                text = "×"
+                setTextColor(textSecondary)
+                textSize = 15f
+                minHeight = dpToPx(40f).toInt()
+                minWidth = dpToPx(40f).toInt()
+                gravity = android.view.Gravity.CENTER
+                setPadding(dpToPx(6f).toInt(), dpToPx(4f).toInt(), dpToPx(6f).toInt(), dpToPx(4f).toInt())
+                setOnClickListener {
+                    viewModel.removeQueuedPrompt(item.id)
+                }
+            }
+            row.addView(tvLabel)
+            row.addView(btnEdit)
+            row.addView(btnDel)
+            binding.queueStripContainer.addView(row)
         }
     }
 
@@ -1596,8 +1710,20 @@ class MainActivity : AppCompatActivity() {
             tvModelSub.text = "Ketuk untuk impor atau pilih model"
         }
 
+        val swNotify = view.findViewById<MaterialSwitch>(R.id.swNotifyOnComplete)
         swFailover.isChecked = cfg?.autoFailover ?: true
         swFailover.setOnCheckedChangeListener { _, checked -> viewModel.setAutoFailover(checked) }
+
+        swNotify.isChecked = uiPrefs.getBoolean(KEY_NOTIFY_ON_COMPLETE, true)
+        swNotify.setOnCheckedChangeListener { _, checked ->
+            uiPrefs.edit().putBoolean(KEY_NOTIFY_ON_COMPLETE, checked).apply()
+            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1042)
+                }
+            }
+            showFloatingNotice(if (checked) "Notifikasi selesai generate aktif." else "Notifikasi selesai generate dimatikan.")
+        }
 
         var ignoreBiometricSwitch = false
         swBiometric.isChecked = uiPrefs.getBoolean(KEY_BIOMETRIC_LOCK, false)
@@ -2349,7 +2475,7 @@ class MainActivity : AppCompatActivity() {
     private fun currentInstalledVersionName(): String {
         return runCatching {
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "4.2"
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "5.0"
     }
 
     private fun checkAppUpdateFromGitHub() {
@@ -2488,9 +2614,15 @@ class MainActivity : AppCompatActivity() {
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
+    private fun sendGenerationDoneNotification() {
+        val modelLabel = viewModel.storedConfig.value?.activeModelId() ?: "Lontar"
+        com.crootagent.mobile.ui.LontarNotifier.notifyGenerationDone(this, binding.root, modelLabel)
+    }
+
     companion object {
         private const val PREFS_UI = "lontar_ui_prefs"
         private const val KEY_FILE_PERM_ACK = "file_perm_acknowledged"
         private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
+        private const val KEY_NOTIFY_ON_COMPLETE = "notify_on_complete"
     }
 }

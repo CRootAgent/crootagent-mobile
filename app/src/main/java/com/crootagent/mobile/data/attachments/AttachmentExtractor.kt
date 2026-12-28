@@ -1,6 +1,9 @@
 package com.crootagent.mobile.data.attachments
 
 import com.crootagent.mobile.data.model.ChatAttachment
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -14,12 +17,14 @@ object AttachmentExtractor {
     const val MAX_AUDIO_BYTES = 12 * 1024 * 1024
     const val MAX_VIDEO_BYTES = 14 * 1024 * 1024
     const val MAX_PDF_BYTES = 15 * 1024 * 1024
-    private const val MAX_ZIP_ENTRY_BYTES = 16 * 1024 * 1024
+    const val MAX_PDF_TEXT_PAGES = 200
+    const val MAX_PDF_TEXT_CHARS = 400_000
+    internal const val MAX_ZIP_ENTRY_BYTES = 16 * 1024 * 1024
 
     val TEXT_EXTENSIONS = setOf(
         "txt", "md", "markdown", "json", "toml", "yaml", "yml", "csv", "tsv", "log",
-        "js", "mjs", "cjs", "jsx", "ts", "tsx", "rs", "py", "kt", "kts", "java",
-        "go", "c", "cpp", "h", "hpp", "css", "scss", "html", "xml", "svg", "sql", "sh"
+        "js", "mjs", "cjs", "jsx", "ts", "tsx", "vue", "svelte", "astro", "rs", "py", "kt", "kts", "java",
+        "go", "rb", "php", "cs", "swift", "dart", "c", "cpp", "h", "hpp", "css", "scss", "html", "xml", "svg", "sql", "sh", "bash", "tex"
     )
 
     val IMAGE_MIME_BY_EXT = mapOf(
@@ -120,7 +125,7 @@ object AttachmentExtractor {
             .trim()
     }
 
-    private fun decodeXmlEntities(raw: String): String {
+    internal fun decodeXmlEntities(raw: String): String {
         val hexFixed = Regex("&#x([0-9a-fA-F]+);").replace(raw) { m ->
             val code = m.groupValues[1].toIntOrNull(16)
             if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else ""
@@ -191,4 +196,193 @@ object AttachmentExtractor {
         }
         return combined
     }
+
+    fun extractPdfText(pdfBytes: ByteArray): String {
+        return try {
+            PDDocument.load(pdfBytes).use { doc ->
+                val totalPages = doc.numberOfPages
+                if (totalPages <= 0) return ""
+                val stripper = runCatching { PDFTextStripper() }.getOrNull()
+                val sections = mutableListOf<String>()
+                var totalBodyChars = 0
+                var nonWsChars = 0
+                val limit = minOf(totalPages, MAX_PDF_TEXT_PAGES)
+                var stoppedAt = limit
+                for (pageNum in 1..limit) {
+                    val rawPageText = if (stripper != null) {
+                        runCatching {
+                            stripper.startPage = pageNum
+                            stripper.endPage = pageNum
+                            stripper.getText(doc)
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                    } else {
+                        null
+                    } ?: extractLiteralTextFromPage(doc.getPage(pageNum - 1))
+                    val pageText = rawPageText
+                        .replace("\r\n", "\n")
+                        .replace(Regex("\\n{3,}"), "\n\n")
+                        .trim()
+                    if (pageText.isNotEmpty()) {
+                        nonWsChars += pageText.count { !it.isWhitespace() }
+                        val remaining = MAX_PDF_TEXT_CHARS - totalBodyChars
+                        if (remaining <= 0) {
+                            stoppedAt = pageNum - 1
+                            break
+                        }
+                        val clipped = if (pageText.length > remaining) {
+                            pageText.take(remaining)
+                        } else {
+                            pageText
+                        }
+                        sections.add("--- Halaman $pageNum/$totalPages ---\n$clipped")
+                        totalBodyChars += clipped.length
+                        if (totalBodyChars >= MAX_PDF_TEXT_CHARS) {
+                            stoppedAt = pageNum
+                            break
+                        }
+                    }
+                }
+                // Treat near-empty PDFs (< 20 non-whitespace chars) as scanned so caller falls back to vision.
+                if (nonWsChars < 20) return ""
+                if (stoppedAt < totalPages) {
+                    sections.add("[Catatan: Halaman ${stoppedAt + 1}..$totalPages dipotong demi batas konteks.]")
+                }
+                sections.joinToString("\n\n").trim()
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+    }
+
+    private fun extractLiteralTextFromPage(page: PDPage): String {
+        val rawStream = runCatching {
+            page.contents?.use { readBoundedBytes(it, MAX_ZIP_ENTRY_BYTES, "pdf-page-stream") }
+        }.getOrNull() ?: return ""
+        return extractLiteralTextFromContentStream(rawStream.toString(Charsets.ISO_8859_1))
+    }
+
+    internal fun extractLiteralTextFromContentStream(stream: String): String {
+        val out = StringBuilder()
+        var i = 0
+        val n = stream.length
+
+        fun readPdfLiteral(): String {
+            // Assumes stream[i] == '('
+            i += 1
+            var depth = 1
+            val sb = StringBuilder()
+            while (i < n && depth > 0) {
+                val c = stream[i]
+                when (c) {
+                    '\\' -> {
+                        if (i + 1 < n) {
+                            i += 1
+                            when (val esc = stream[i]) {
+                                'n' -> sb.append('\n')
+                                'r' -> sb.append('\r')
+                                't' -> sb.append('\t')
+                                'b' -> sb.append('\b')
+                                'f' -> sb.append('\u000C')
+                                '(', ')', '\\' -> sb.append(esc)
+                                '\n' -> {}
+                                '\r' -> if (i + 1 < n && stream[i + 1] == '\n') i += 1
+                                in '0'..'7' -> {
+                                    var oct = esc - '0'
+                                    var digits = 1
+                                    while (digits < 3 && i + 1 < n && stream[i + 1] in '0'..'7') {
+                                        i += 1
+                                        oct = oct * 8 + (stream[i] - '0')
+                                        digits += 1
+                                    }
+                                    sb.append((oct and 0xFF).toChar())
+                                }
+                                else -> sb.append(esc)
+                            }
+                        }
+                    }
+                    '(' -> {
+                        depth += 1
+                        sb.append('(')
+                    }
+                    ')' -> {
+                        depth -= 1
+                        if (depth > 0) sb.append(')')
+                    }
+                    else -> sb.append(c)
+                }
+                i += 1
+            }
+            return sb.toString()
+        }
+
+        val lastLiterals = mutableListOf<String>()
+        while (i < n) {
+            val ch = stream[i]
+            when {
+                ch == '(' -> {
+                    lastLiterals.add(readPdfLiteral())
+                }
+                ch == '[' -> {
+                    i += 1
+                    val arrBuf = StringBuilder()
+                    while (i < n && stream[i] != ']') {
+                        when {
+                            stream[i] == '(' -> arrBuf.append(readPdfLiteral())
+                            stream[i] == '-' || stream[i].isDigit() -> {
+                                val start = i
+                                if (stream[i] == '-') i += 1
+                                while (i < n && (stream[i].isDigit() || stream[i] == '.')) i += 1
+                                val kern = stream.substring(start, i).toDoubleOrNull() ?: 0.0
+                                if (kern <= -120.0 && arrBuf.isNotEmpty() && !arrBuf.last().isWhitespace()) {
+                                    arrBuf.append(' ')
+                                }
+                            }
+                            else -> i += 1
+                        }
+                    }
+                    if (i < n && stream[i] == ']') i += 1
+                    lastLiterals.add(arrBuf.toString())
+                }
+                ch.isLetter() || ch == '\'' || ch == '"' || ch == '*' -> {
+                    val start = i
+                    while (i < n && (stream[i].isLetterOrDigit() || stream[i] == '*' || stream[i] == '\'' || stream[i] == '"')) {
+                        i += 1
+                    }
+                    val op = stream.substring(start, i)
+                    when (op) {
+                        "Tj", "TJ", "'", "\"" -> {
+                            if (lastLiterals.isNotEmpty()) {
+                                if ((op == "'" || op == "\"") && out.isNotEmpty() && !out.endsWith("\n")) {
+                                    out.append('\n')
+                                }
+                                out.append(lastLiterals.last())
+                                lastLiterals.clear()
+                            }
+                        }
+                        "T*", "Td", "TD", "ET" -> {
+                            if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
+                            lastLiterals.clear()
+                        }
+                    }
+                }
+                else -> i += 1
+            }
+        }
+        return out.toString()
+            .replace(Regex("[ \\t]+\\n"), "\n")
+            .replace(Regex("\\n{3,}"), "\n\n")
+            .trim()
+    }
+
+    fun extractPptxText(bytes: ByteArray): String = SafeArchiveExtractor.extractPptxText(bytes)
+
+    fun extractXlsxText(bytes: ByteArray): String = SafeArchiveExtractor.extractXlsxText(bytes)
+
+    fun extractEpubText(bytes: ByteArray): String = SafeArchiveExtractor.extractEpubText(bytes)
+
+    fun extractLegacyBinaryText(bytes: ByteArray, ext: String): String =
+        SafeArchiveExtractor.extractLegacyBinaryText(bytes, ext)
+
+    fun extractSafeZipArchive(bytes: ByteArray): String =
+        SafeArchiveExtractor.extractSafeZipArchive(bytes)
 }

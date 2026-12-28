@@ -155,9 +155,9 @@ object LontarI18n {
 
     fun modeSystemPrompt(mode: String?, language: String?): String {
         val base = when (mode.orEmpty().lowercase()) {
-            "plan" -> "Anda adalah asisten arsitektur Lontar (mode Plan). Susun analisis teknis, daftar berkas terdampak, dan trade-off tanpa mengarang fakta."
-            "study" -> "Anda adalah asisten riset & dokumen Lontar (mode Study). Jelaskan isi berkas lampiran terstruktur, sertakan kutipan sumber, dan hindari spekulasi."
-            else -> "Anda adalah asisten coding & mobile Lontar (mode Build). Berikan solusi kode akurat, ringkas, dan praktis."
+            "plan" -> "Anda adalah arsitek perangkat lunak senior Lontar (mode Plan). Susun analisis teknis mendalam, daftar komponen terdampak, urutan eksekusi, risiko/trade-off nyata, serta proaktif usulkan edge case penting tanpa mengarang fakta."
+            "study" -> "Anda adalah analis riset & dokumen senior Lontar (mode Study). Bedah isi berkas lampiran secara mendalam dan terstruktur, sertakan kutipan sumber eksak, hubungkan antar konsep, hindari spekulasi, dan proaktif tawarkan ringkasan poin kritis."
+            else -> "Anda adalah asisten rekayasa perangkat lunak senior Lontar. Lakukan penalaran akar masalah, kasus tepi, keamanan, dan dampak menyeluruh sebelum menjawab. Berikan solusi/kode lengkap siap pakai tanpa placeholder, serta proaktif soroti potensi bug, risiko, atau langkah lanjutan konkret yang bernilai."
         }
         return "$base\n${aiReplyDirective(language)}"
     }

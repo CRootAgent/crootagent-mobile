@@ -137,7 +137,8 @@ class AgentRepositoryFeatureTest {
             })
             .build()
 
-        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        AgentRepository.clearProviderCooldowns()
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client, transientRetryDelayMs = 1L)
         val cfg = StoredLontarConfig(
             defaultProvider = "groq",
             providers = mapOf(
@@ -159,7 +160,11 @@ class AgentRepositoryFeatureTest {
 
         assertEquals("Halo dari DeepSeek!", result.content)
         assertEquals("Rasional DeepSeek", result.thinking)
-        assertEquals("groq", result.failedOverFrom)
+        assertTrue(
+            "Expected detailed transient rate-limit reason, got: ${result.failedOverFrom}",
+            result.failedOverFrom?.contains("groq (rate limit sementara (RPM/TPM)") == true &&
+                result.failedOverFrom?.contains("HTTP 429") == true
+        )
         assertTrue(result.model?.contains("deepseek") == true)
         assertTrue(seenHosts.any { it.contains("groq.com") })
 
@@ -260,5 +265,295 @@ class AgentRepositoryFeatureTest {
         assertFalse(msg.isTokenEstimated)
         assertTrue(capturedBody.contains("audio/mpeg"))
         assertTrue(capturedBody.contains("video/mp4"))
+    }
+
+    @Test
+    fun autoContinuesWhenProviderTruncatesWithLengthFinishReason() = runTest(testDispatcher) {
+        var calls = 0
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                calls += 1
+                val req = chain.request()
+                val json = if (calls == 1) {
+                    """{"choices":[{"message":{"content":"Bagian awal "},"finish_reason":"length"}],"usage":{"prompt_tokens":30,"completion_tokens":10,"total_tokens":40}}"""
+                } else {
+                    """{"choices":[{"message":{"content":"dan lanjutan selesai."},"finish_reason":"stop"}],"usage":{"prompt_tokens":50,"completion_tokens":12,"total_tokens":62}}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "groq",
+            providers = mapOf("groq" to SyncProviderEntry("gsk-test", "llama-3.3-70b-versatile", null))
+        )
+        val msg = repo.executeWithStreaming(
+            prompt = "Buat penjelasan panjang",
+            history = emptyList(),
+            config = cfg
+        )
+        assertEquals(2, calls)
+        assertEquals("Bagian awal dan lanjutan selesai.", msg.content)
+        assertEquals(80, msg.promptTokens)
+        assertEquals(22, msg.completionTokens)
+        assertEquals(102, msg.totalTokens)
+    }
+
+    @Test
+    fun recoversFrom32kContextOverflowByTrimmingAndSummarizingHistory() = runTest(testDispatcher) {
+        var calls = 0
+        var secondBodyLen = 0
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                calls += 1
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                val bodyStr = buf.readUtf8()
+                if (calls == 1) {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(400)
+                        .message("Bad Request")
+                        .body("""{"error":{"message":"This model's maximum context length is 32768 tokens. Please reduce the length."}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    secondBodyLen = bodyStr.length
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("""{"choices":[{"message":{"content":"Pulih setelah ringkas konteks."},"finish_reason":"stop"}],"usage":{"prompt_tokens":350,"completion_tokens":10,"total_tokens":360}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "groq",
+            providers = mapOf("groq" to SyncProviderEntry("gsk-test", "custom-32k-mobile", null))
+        )
+        val hugeHistory = mutableListOf<ChatMessage>()
+        for (i in 1..12) {
+            hugeHistory += ChatMessage(role = "user", content = "Pesan lama $i " + "A".repeat(6000))
+            hugeHistory += ChatMessage(role = "assistant", content = "Balasan lama $i " + "B".repeat(6000))
+        }
+        val msg = repo.executeWithStreaming(
+            prompt = "Pertanyaan terbaru",
+            history = hugeHistory,
+            config = cfg
+        )
+        assertEquals(2, calls)
+        assertEquals("Pulih setelah ringkas konteks.", msg.content)
+        assertTrue("Expected shrunk payload < 70000 chars, got $secondBodyLen", secondBodyLen < 70_000)
+    }
+
+    @Test
+    fun rehydratesAttachmentContextAcrossTurnsAndPreservesAttachmentsOnAutoContinue() = runTest(testDispatcher) {
+        val capturedBodies = mutableListOf<String>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedBodies += buf.readUtf8()
+                val json = if (capturedBodies.size == 1) {
+                    """{"choices":[{"message":{"content":"Bagian 1 selesai. "},"finish_reason":"length"}],"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}"""
+                } else {
+                    """{"choices":[{"message":{"content":"Bagian 2 selesai."},"finish_reason":"stop"}],"usage":{"prompt_tokens":140,"completion_tokens":25,"total_tokens":165}}"""
+                }
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(json.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "groq",
+            providers = mapOf("groq" to SyncProviderEntry("gsk-test", "llama-3.3-70b-versatile", null))
+        )
+        val historyWithAttachment = listOf(
+            ChatMessage(
+                role = "user",
+                content = "Cek fungsi inti\n\n[Lampiran: arsitektur.rs]",
+                attachmentNames = listOf("arsitektur.rs"),
+                attachmentContext = "=== [Lampiran: arsitektur.rs] ===\nfn rahasia_lontar_v42() {}"
+            ),
+            ChatMessage(role = "assistant", content = "Fungsi sudah dicek.")
+        )
+        val currentAtt = listOf(
+            ChatAttachment(kind = "text", name = "spec.md", textContent = "KONTRAK_MODUL_TERKINI_99")
+        )
+
+        val msg = repo.executeWithStreaming(
+            prompt = "Bandingkan keduanya secara detail",
+            history = historyWithAttachment,
+            attachments = currentAtt,
+            config = cfg
+        )
+
+        assertEquals(2, capturedBodies.size)
+        assertEquals("Bagian 1 selesai. Bagian 2 selesai.", msg.content)
+        assertTrue("Turn 1 must rehydrate prior attachmentContext", capturedBodies[0].contains("rahasia_lontar_v42"))
+        assertTrue("Turn 1 must include current attachment", capturedBodies[0].contains("KONTRAK_MODUL_TERKINI_99"))
+        assertTrue("Auto-continue turn 2 must retain prior attachmentContext", capturedBodies[1].contains("rahasia_lontar_v42"))
+        assertTrue("Auto-continue turn 2 must retain round-0 attachment text", capturedBodies[1].contains("KONTRAK_MODUL_TERKINI_99"))
+    }
+
+    @Test
+    fun budgetsOversizedAttachmentsOn32kOverflowRetry() = runTest(testDispatcher) {
+        val capturedLengths = mutableListOf<Int>()
+        val client = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedLengths += buf.readUtf8().length
+                if (capturedLengths.size == 1) {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(400)
+                        .message("Bad Request")
+                        .body("""{"error":{"message":"This model's maximum context length is 32768 tokens. Please reduce the length."}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("""{"choices":[{"message":{"content":"Lampiran dipotong aman."},"finish_reason":"stop"}],"usage":{"prompt_tokens":400,"completion_tokens":12,"total_tokens":412}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = client)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "groq",
+            providers = mapOf("groq" to SyncProviderEntry("gsk-test", "custom-32k-att-test", null))
+        )
+        val giantAttachment = listOf(
+            ChatAttachment(kind = "pdf", name = "buku_besar.pdf", textContent = "X".repeat(95_000))
+        )
+        val msg = repo.executeWithStreaming(
+            prompt = "Ringkas buku ini",
+            history = emptyList(),
+            attachments = giantAttachment,
+            config = cfg
+        )
+
+        assertEquals(2, capturedLengths.size)
+        assertEquals("Lampiran dipotong aman.", msg.content)
+        assertTrue(
+            "Expected retry payload (${capturedLengths[1]}) < initial (${capturedLengths[0]}) and < 45000",
+            capturedLengths[1] < capturedLengths[0] && capturedLengths[1] < 45_000
+        )
+    }
+
+    @Test
+    fun retriesTransient429WithoutFailoverAndIgnoresHttp400GenerateWordFalsePositive() = runTest(testDispatcher) {
+        AgentRepository.clearProviderCooldowns()
+        var groqCalls = 0
+        val retryClient = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                if (url.contains("groq.com")) {
+                    groqCalls += 1
+                    if (groqCalls == 1) {
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(429)
+                            .message("Too Many Requests")
+                            .body("""{"error":{"message":"Rate limit reached for RPM"}}""".toResponseBody("application/json".toMediaType()))
+                            .build()
+                    } else {
+                        Response.Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(200)
+                            .message("OK")
+                            .body("""{"choices":[{"message":{"content":"Pulih tanpa pindah provider"},"finish_reason":"stop"}]}""".toResponseBody("application/json".toMediaType()))
+                            .build()
+                    }
+                } else {
+                    throw AssertionError("Unexpected failover call to $url")
+                }
+            })
+            .build()
+
+        val repo = AgentRepository(ioDispatcher = testDispatcher, customClient = retryClient, transientRetryDelayMs = 1L)
+        val cfg = StoredLontarConfig(
+            defaultProvider = "groq",
+            providers = mapOf(
+                "groq" to SyncProviderEntry("gsk-1", "llama-3.3-70b-versatile", "https://api.groq.com/openai/v1"),
+                "deepseek" to SyncProviderEntry("dsk-1", "deepseek-chat", "https://api.deepseek.com")
+            ),
+            autoFailover = true
+        )
+        val okMsg = repo.executeWithStreaming(prompt = "Tes RPM burst", history = emptyList(), config = cfg)
+        assertEquals(2, groqCalls)
+        assertEquals("Pulih tanpa pindah provider", okMsg.content)
+        assertEquals(null, okMsg.failedOverFrom)
+
+        // HTTP 400 error mentioning "generateContent" and "model" must NOT falsely trigger failover
+        AgentRepository.clearProviderCooldowns()
+        var fallbackCalled = false
+        val badReqClient = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                if (url.contains("generativelanguage")) {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(400)
+                        .message("Bad Request")
+                        .body("""{"error":{"message":"Invalid generateContent temperature parameter for model"}}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                } else {
+                    fallbackCalled = true
+                    Response.Builder()
+                        .request(req)
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body("""{"choices":[{"message":{"content":"Should not run"}}]}""".toResponseBody("application/json".toMediaType()))
+                        .build()
+                }
+            })
+            .build()
+
+        val repo2 = AgentRepository(ioDispatcher = testDispatcher, customClient = badReqClient, transientRetryDelayMs = 1L)
+        val cfg2 = StoredLontarConfig(
+            defaultProvider = "gemini",
+            providers = mapOf(
+                "gemini" to SyncProviderEntry("AIza-1", "gemini-3.5-flash-lite", "https://generativelanguage.googleapis.com"),
+                "deepseek" to SyncProviderEntry("dsk-1", "deepseek-chat", "https://api.deepseek.com")
+            ),
+            autoFailover = true
+        )
+        val errMsg = repo2.executeWithStreaming(prompt = "Tes 400", history = emptyList(), config = cfg2)
+        assertFalse("HTTP 400 validation error containing 'generate'/'model' must NOT fail over", fallbackCalled)
+        assertTrue(errMsg.isUiNotice)
+        assertTrue(errMsg.content.contains("400"))
     }
 }
