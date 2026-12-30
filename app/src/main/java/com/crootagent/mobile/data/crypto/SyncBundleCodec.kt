@@ -324,6 +324,8 @@ object SyncBundleCodec {
             language = base.language,
             mode = base.mode,
             autoFailover = base.autoFailover,
+            orchestratorEnabled = base.orchestratorEnabled,
+            reasoningEffort = base.effectiveReasoningEffort(),
             systemPrompt = base.systemPrompt,
             temperature = base.temperature
         )

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Lontar Mobile v4.2: Simulasi Interaktif Android</title>
+  <title>Lontar Mobile v5.0: Simulasi Interaktif Android</title>
   <style>
     /* Exact TTF fonts bundled in crootagent-mobile/app/src/main/res/font/ */
     @font-face {
@@ -1410,7 +1410,7 @@
           <path d="M18.2 10.5l4.2 3.5-4.2 3.5-1.5-1.6 2.3-1.9-2.3-1.9 1.5-1.6z" fill="#E08354"/>
         </svg>
         <div>
-          <h1>Lontar Android v4.2</h1>
+          <h1>Lontar Android v5.0</h1>
           <p>Simulasi interaktif dari XML &amp; Kotlin</p>
         </div>
       </div>
@@ -1704,6 +1704,9 @@
                 <button type="button" class="a-settings-row" id="a-set-import">
                   <strong style="color:var(--a-primary);">Impor / Sinkronisasi Paket lontar1.</strong><span>›</span>
                 </button>
+                <button type="button" class="a-settings-row" id="a-set-prompt">
+                  <span>Prompt, Reasoning (xhigh) &amp; Temperature</span><span>›</span>
+                </button>
                 <button type="button" class="a-settings-row" id="a-set-models">
                   <span>Pilih Model &amp; Muat /models</span><span>›</span>
                 </button>
@@ -1718,7 +1721,11 @@
                   <input type="checkbox" checked style="accent-color:var(--a-primary);width:17px;height:17px;">
                 </label>
                 <label class="a-settings-row">
-                  <span>Notifikasi selesai generate</span>
+                  <span>Mode Orchestrator (rencana &amp; verifikasi)</span>
+                  <input type="checkbox" checked style="accent-color:var(--a-primary);width:17px;height:17px;">
+                </label>
+                <label class="a-settings-row">
+                  <span>Notifikasi 3-nada (Selesai/Failover/Error)</span>
                   <input type="checkbox" checked style="accent-color:var(--a-primary);width:17px;height:17px;">
                 </label>
                 <label class="a-settings-row">
@@ -1751,7 +1758,7 @@
       </div>
 
       <p class="frame-caption">
-        Simulasi layar Android 392 × 812 dp (aproksimasi bezel) · Token &amp; font asli dari crootagent-mobile v4.2
+        Simulasi layar Android 392 × 812 dp (aproksimasi bezel) · Token &amp; font asli dari crootagent-mobile v5.0
       </p>
     </section>
   </main>
@@ -1917,7 +1924,7 @@
             }
             if (msg.rich) {
               bodyHtml += `
-                <div class="a-md-h">Alur Ketahanan Android v4.2</div>
+                <div class="a-md-h">Alur Ketahanan Android v5.0</div>
                 <ul class="a-md-ul">
                   <li><strong>Failover 429:</strong> <span class="a-inline-code">AgentRepository</span> berpindah otomatis ke provider sehat berikutnya dan mencatat alasan perpindahan.</li>
                   <li><strong>Guard 32k:</strong> Lampiran dan riwayat menengah dipadatkan saat endpoint mengembalikan error batas konteks.</li>
@@ -2311,6 +2318,24 @@
       renderMessages();
       renderSessions();
       renderModels();
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('bare') === '1') {
+        document.querySelectorAll('.studio-panel, .frame-caption').forEach((el) => {
+          el.style.display = 'none';
+        });
+        document.body.style.background = '#F7F3EC';
+        const main = document.querySelector('main');
+        if (main) {
+          main.style.display = 'flex';
+          main.style.justifyContent = 'center';
+          main.style.alignItems = 'center';
+          main.style.padding = '16px';
+        }
+      }
+      if (params.get('sheet') === 'settings') {
+        openOverlay('a-sheet-settings');
+      }
     })();
   </script>
 </body>

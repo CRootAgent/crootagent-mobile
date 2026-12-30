@@ -82,9 +82,19 @@ data class StoredLontarConfig(
     val language: String = "id",
     val mode: String = "build",
     val autoFailover: Boolean = true,
+    val orchestratorEnabled: Boolean = false,
+    val reasoningEffort: String? = "high",
     val systemPrompt: String = "",
     val temperature: Double? = null
 ) {
+    /** Safe for legacy Gson JSON where missing Kotlin String fields deserialize as null. */
+    fun effectiveReasoningEffort(): String {
+        return when (reasoningEffort?.trim()?.lowercase()) {
+            "off", "low", "medium", "high", "xhigh" -> reasoningEffort.trim().lowercase()
+            else -> "high"
+        }
+    }
+
     fun hasAnyConfiguredProvider(): Boolean {
         val hasBuiltin = providers.any { (id, entry) ->
             if (id == "ollama") {

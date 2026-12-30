@@ -1696,9 +1696,11 @@ class MainActivity : AppCompatActivity() {
         val langMeta = LontarI18n.languageFor(viewModel.language.value)
         tvLangSub.text = "Sistem Android: ${langMeta.nativeName}"
 
-        val tempLabel = cfg?.temperature?.let { "Temperature $it" } ?: "Temperature default"
-        val sysLabel = if (!cfg?.systemPrompt.isNullOrBlank()) " · Prompt kustom aktif" else ""
-        tvPromptPrefsSub.text = "$tempLabel$sysLabel"
+        val tempLabel = cfg?.temperature?.let { "Temp $it" } ?: "Temp default"
+        val reasonLabel = "Reasoning ${cfg?.effectiveReasoningEffort() ?: "high"}"
+        val orchLabel = if (cfg?.orchestratorEnabled == true) " · Orchestrator" else ""
+        val sysLabel = if (!cfg?.systemPrompt.isNullOrBlank()) " · Prompt kustom" else ""
+        tvPromptPrefsSub.text = "$reasonLabel · $tempLabel$orchLabel$sysLabel"
 
         if (cfg != null && cfg.hasAnyConfiguredProvider()) {
             val activeCount = cfg.providers.count { !it.value.apiKey.isNullOrBlank() } + cfg.customProviders.size
@@ -1711,8 +1713,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val swNotify = view.findViewById<MaterialSwitch>(R.id.swNotifyOnComplete)
+        val swOrchestrator = view.findViewById<MaterialSwitch>(R.id.swOrchestratorMode)
         swFailover.isChecked = cfg?.autoFailover ?: true
         swFailover.setOnCheckedChangeListener { _, checked -> viewModel.setAutoFailover(checked) }
+
+        swOrchestrator.isChecked = cfg?.orchestratorEnabled ?: false
+        swOrchestrator.setOnCheckedChangeListener { _, checked -> viewModel.setOrchestratorEnabled(checked) }
 
         swNotify.isChecked = uiPrefs.getBoolean(KEY_NOTIFY_ON_COMPLETE, true)
         swNotify.setOnCheckedChangeListener { _, checked ->
@@ -2420,12 +2426,21 @@ class MainActivity : AppCompatActivity() {
     private fun showPromptPrefsSheet() {
         val (sheet, view) = createLontarBottomSheet(R.layout.sheet_prompt_prefs, expanded = true)
         val etSystemPrompt = view.findViewById<EditText>(R.id.etCustomSystemPrompt)
+        val cgReasoning = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.cgReasoningEffort)
         val etTemp = view.findViewById<EditText>(R.id.etCustomTemperature)
         val btnSave = view.findViewById<MaterialButton>(R.id.btnSavePromptPrefs)
 
         val cfg = viewModel.storedConfig.value
         etSystemPrompt.setText(cfg?.systemPrompt.orEmpty())
         etTemp.setText(cfg?.temperature?.toString().orEmpty())
+        val initialChip = when (cfg?.effectiveReasoningEffort() ?: "high") {
+            "off" -> R.id.chipReasonOff
+            "low" -> R.id.chipReasonLow
+            "medium" -> R.id.chipReasonMedium
+            "xhigh" -> R.id.chipReasonXhigh
+            else -> R.id.chipReasonHigh
+        }
+        cgReasoning.check(initialChip)
 
         btnSave.setOnClickListener {
             val rawTemp = etTemp.text?.toString()?.trim().orEmpty()
@@ -2439,10 +2454,18 @@ class MainActivity : AppCompatActivity() {
                 }
                 n
             }
+            val selectedEffort = when (cgReasoning.checkedChipId) {
+                R.id.chipReasonOff -> "off"
+                R.id.chipReasonLow -> "low"
+                R.id.chipReasonMedium -> "medium"
+                R.id.chipReasonXhigh -> "xhigh"
+                else -> "high"
+            }
             viewModel.updatePromptPreferences(
                 mode = cfg?.mode ?: "build",
                 systemPrompt = etSystemPrompt.text?.toString().orEmpty(),
-                temperature = parsedTemp
+                temperature = parsedTemp,
+                reasoningEffort = selectedEffort
             )
             hideKeyboard(etTemp)
             sheet.dismiss()

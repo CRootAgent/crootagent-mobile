@@ -346,6 +346,13 @@ class AgentViewModel(
         _storedConfig.value = updated
     }
 
+    fun setOrchestratorEnabled(enabled: Boolean) {
+        val current = _storedConfig.value ?: return
+        val updated = current.copy(orchestratorEnabled = enabled)
+        storage.save(updated)
+        _storedConfig.value = updated
+    }
+
     fun refreshModels(providerId: String, onComplete: (Result<List<String>>) -> Unit) {
         val config = _storedConfig.value
         if (config == null || !config.hasAnyConfiguredProvider()) {
@@ -845,21 +852,34 @@ class AgentViewModel(
         applyLoadedConfig(_storedConfig.value)
     }
 
-    fun updatePromptPreferences(mode: String, systemPrompt: String, temperature: Double?) {
+    fun updatePromptPreferences(
+        mode: String,
+        systemPrompt: String,
+        temperature: Double?,
+        reasoningEffort: String? = null,
+        orchestratorEnabled: Boolean? = null
+    ) {
         val cleanMode = when (mode.lowercase()) {
             "plan", "study" -> mode.lowercase()
             else -> "build"
         }
         val cleanTemp = temperature?.takeIf { it in 0.0..2.0 }
         val base = _storedConfig.value ?: StoredLontarConfig()
+        val cleanEffort = when (reasoningEffort?.trim()?.lowercase()) {
+            "off", "low", "medium", "high", "xhigh" -> reasoningEffort.trim().lowercase()
+            null -> base.effectiveReasoningEffort()
+            else -> "high"
+        }
         val updated = base.copy(
             mode = cleanMode,
             systemPrompt = systemPrompt.trim().take(8000),
-            temperature = cleanTemp
+            temperature = cleanTemp,
+            reasoningEffort = cleanEffort,
+            orchestratorEnabled = orchestratorEnabled ?: base.orchestratorEnabled
         )
         storage.save(updated)
         applyLoadedConfig(updated)
-        _noticeEvent.value = "Preferensi system prompt & temperature disimpan." to false
+        _noticeEvent.value = "Preferensi reasoning, prompt & temperature disimpan." to false
     }
 
     fun exportBundleAsync(pin: String, onDone: (Result<String>) -> Unit) {

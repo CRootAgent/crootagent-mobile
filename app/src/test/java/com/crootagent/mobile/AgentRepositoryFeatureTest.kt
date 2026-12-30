@@ -556,4 +556,39 @@ class AgentRepositoryFeatureTest {
         assertTrue(errMsg.isUiNotice)
         assertTrue(errMsg.content.contains("400"))
     }
+
+    @Test
+    fun reasoningEffortMappingAndLegacyDefaultsWorkSafely() {
+        val legacyCfg = StoredLontarConfig(reasoningEffort = null)
+        assertEquals("high", legacyCfg.effectiveReasoningEffort())
+
+        val gpt5 = com.google.gson.JsonObject()
+        AgentRepository.applyOpenAiReasoningEffort(gpt5, "openai", "gpt-5-mini", "xhigh")
+        assertEquals("xhigh", gpt5.get("reasoning_effort").asString)
+        AgentRepository.applyOpenAiTemperature(gpt5, "openai", "gpt-5-mini", 0.2)
+        assertFalse(gpt5.has("temperature"))
+
+        val o3 = com.google.gson.JsonObject()
+        AgentRepository.applyOpenAiReasoningEffort(o3, "openai", "o3-mini", "xhigh")
+        assertEquals("high", o3.get("reasoning_effort").asString)
+
+        val groqOss = com.google.gson.JsonObject()
+        AgentRepository.applyOpenAiReasoningEffort(groqOss, "groq", "openai/gpt-oss-120b", "xhigh")
+        assertEquals("high", groqOss.get("reasoning_effort").asString)
+
+        val llama = com.google.gson.JsonObject()
+        AgentRepository.applyOpenAiReasoningEffort(llama, "groq", "llama-3.3-70b-versatile", "high")
+        assertFalse(llama.has("reasoning_effort"))
+
+        val gem = com.google.gson.JsonObject()
+        AgentRepository.applyGeminiReasoningEffort(gem, "gemini-2.5-pro", "xhigh")
+        assertEquals(16384, gem.getAsJsonObject("generationConfig").getAsJsonObject("thinkingConfig").get("thinkingBudget").asInt)
+
+        val claude = com.google.gson.JsonObject().apply { addProperty("max_tokens", 8192) }
+        AgentRepository.applyAnthropicReasoningEffort(claude, "claude-haiku-4-5", "xhigh")
+        assertEquals(16384, claude.getAsJsonObject("thinking").get("budget_tokens").asInt)
+        assertEquals(24576, claude.get("max_tokens").asInt)
+        AgentRepository.applyAnthropicTemperature(claude, 0.3)
+        assertFalse(claude.has("temperature"))
+    }
 }

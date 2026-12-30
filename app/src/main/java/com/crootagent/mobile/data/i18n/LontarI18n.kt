@@ -153,13 +153,16 @@ object LontarI18n {
         return languageFor(raw).aiDirective
     }
 
+    private const val PROACTIVE_PARTNER_DIRECTIVE =
+        "Inisiatif Proaktif: Bertindaklah sebagai partner senior, bukan sekadar pelaksana literal. Pikirkan implikasi lanjutan, berani mengkritisi asumsi atau celah yang terlewat, usulkan alternatif yang lebih kuat bila ada, dan tutup dengan 1-2 langkah lanjut konkret yang paling berdampak."
+
     fun modeSystemPrompt(mode: String?, language: String?): String {
         val base = when (mode.orEmpty().lowercase()) {
             "plan" -> "Anda adalah arsitek perangkat lunak senior Lontar (mode Plan). Susun analisis teknis mendalam, daftar komponen terdampak, urutan eksekusi, risiko/trade-off nyata, serta proaktif usulkan edge case penting tanpa mengarang fakta."
             "study" -> "Anda adalah analis riset & dokumen senior Lontar (mode Study). Bedah isi berkas lampiran secara mendalam dan terstruktur, sertakan kutipan sumber eksak, hubungkan antar konsep, hindari spekulasi, dan proaktif tawarkan ringkasan poin kritis."
             else -> "Anda adalah asisten rekayasa perangkat lunak senior Lontar. Lakukan penalaran akar masalah, kasus tepi, keamanan, dan dampak menyeluruh sebelum menjawab. Berikan solusi/kode lengkap siap pakai tanpa placeholder, serta proaktif soroti potensi bug, risiko, atau langkah lanjutan konkret yang bernilai."
         }
-        return "$base\n${aiReplyDirective(language)}"
+        return "$base\n$PROACTIVE_PARTNER_DIRECTIVE\n${aiReplyDirective(language)}"
     }
 
     fun tr(langCode: String?, key: String): String {

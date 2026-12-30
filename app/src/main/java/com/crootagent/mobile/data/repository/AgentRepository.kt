@@ -196,6 +196,105 @@ class AgentRepository(
             return norm == "length" || norm == "max_tokens" || norm == "max_output_tokens"
         }
 
+        internal fun normalizeReasoningEffort(raw: String?): String? {
+            return when (raw?.trim()?.lowercase()) {
+                "low", "medium", "high", "xhigh" -> raw.trim().lowercase()
+                else -> null
+            }
+        }
+
+        private fun effortToBudget(effort: String): Int? = when (effort) {
+            "low" -> 1024
+            "medium" -> 4096
+            "high" -> 8192
+            "xhigh" -> 16384
+            else -> null
+        }
+
+        internal fun applyOpenAiReasoningEffort(
+            body: JsonObject,
+            providerId: String,
+            model: String,
+            effort: String?
+        ) {
+            val eff = normalizeReasoningEffort(effort) ?: return
+            val m = model.lowercase()
+            val supports = when (providerId.lowercase()) {
+                "openai" -> m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4") ||
+                    m.startsWith("gpt-5") || m.contains("codex")
+                "openrouter" -> m.contains("o1") || m.contains("o3") || m.contains("o4") ||
+                    m.contains("r1") || m.contains("reason") || m.contains("gpt-5") || m.contains("qwq")
+                "groq" -> m.contains("gpt-oss") || m.contains("deepseek-r1") || m.contains("qwq")
+                else -> false
+            }
+            if (supports) {
+                val wireEffort = if (eff == "xhigh" && !m.contains("gpt-5")) "high" else eff
+                body.addProperty("reasoning_effort", wireEffort)
+            }
+        }
+
+        internal fun applyGeminiReasoningEffort(
+            body: JsonObject,
+            model: String,
+            effort: String?
+        ) {
+            val eff = normalizeReasoningEffort(effort) ?: return
+            val budget = effortToBudget(eff) ?: return
+            val m = model.lowercase()
+            if (m.contains("2.5") || m.contains("3.") || m.contains("thinking")) {
+                val genCfg = body.getAsJsonObject("generationConfig") ?: JsonObject().also {
+                    body.add("generationConfig", it)
+                }
+                genCfg.add("thinkingConfig", JsonObject().apply {
+                    addProperty("thinkingBudget", budget)
+                })
+            }
+        }
+
+        internal fun applyAnthropicReasoningEffort(
+            body: JsonObject,
+            model: String,
+            effort: String?
+        ) {
+            val eff = normalizeReasoningEffort(effort) ?: return
+            val budget = effortToBudget(eff) ?: return
+            val m = model.lowercase()
+            if (m.contains("3-7") || m.contains("3.7") || m.contains("sonnet-4") ||
+                m.contains("opus-4") || m.contains("haiku-4")
+            ) {
+                body.add("thinking", JsonObject().apply {
+                    addProperty("type", "enabled")
+                    addProperty("budget_tokens", budget)
+                })
+                val curMax = body.get("max_tokens")?.asInt ?: 0
+                val minRequired = budget + 8192
+                if (curMax < minRequired) {
+                    body.addProperty("max_tokens", minRequired)
+                }
+            }
+        }
+
+        internal fun applyOpenAiTemperature(
+            body: JsonObject,
+            providerId: String,
+            model: String,
+            temperature: Double?
+        ) {
+            if (temperature == null || body.has("reasoning_effort")) return
+            val m = model.lowercase()
+            if (providerId.lowercase() == "openai" &&
+                (m.startsWith("o1") || m.startsWith("o3") || m.startsWith("o4"))
+            ) {
+                return
+            }
+            body.addProperty("temperature", temperature)
+        }
+
+        internal fun applyAnthropicTemperature(body: JsonObject, temperature: Double?) {
+            if (temperature == null || body.has("thinking")) return
+            body.addProperty("temperature", temperature.coerceIn(0.0, 1.0))
+        }
+
         private val LEARNED_CONTEXT_LIMITS = java.util.concurrent.ConcurrentHashMap<String, Int>()
         private val ROUND_CONTEXT_SIZES = setOf(
             4096, 8192, 16384, 24576, 32000, 32768, 49152, 64000, 65536, 128000, 131072, 200000, 262144, 1000000
@@ -556,12 +655,18 @@ class AgentRepository(
         val candidates = listOf(primaryCand) + effectiveFallbacks
 
         val baseSystemPrompt = LontarI18n.modeSystemPrompt(config.mode, config.language)
+        val orchBlock = if (config.orchestratorEnabled) {
+            "\nMode Orchestrator Aktif: susun rencana singkat internal, audit ketergantungan terkait, eksekusi langkah berurutan hingga tuntas, lalu verifikasi hasil sebelum jawaban akhir."
+        } else {
+            ""
+        }
         val customSys = config.systemPrompt.trim()
         val systemPrompt = if (customSys.isNotEmpty()) {
-            "$baseSystemPrompt\n\nInstruksi Tambahan Pengguna:\n$customSys"
+            "$baseSystemPrompt$orchBlock\n\nInstruksi Tambahan Pengguna:\n$customSys"
         } else {
-            baseSystemPrompt
+            "$baseSystemPrompt$orchBlock"
         }
+        val reasoningEffort = config.effectiveReasoningEffort()
         val temperature = config.temperature?.takeIf { it in 0.0..2.0 }
         val baseChars = systemPrompt.length +
             history.filter { !it.isUiNotice && it.content.isNotBlank() }
@@ -599,6 +704,7 @@ class AgentRepository(
                     model = modelToUse,
                     systemPrompt = systemPrompt,
                     temperature = temperature,
+                    reasoningEffort = reasoningEffort,
                     history = history,
                     rawUserPrompt = prompt,
                     attachments = attachments,
@@ -646,6 +752,7 @@ class AgentRepository(
                                 model = modelToUse,
                                 systemPrompt = systemPrompt,
                                 temperature = temperature,
+                                reasoningEffort = reasoningEffort,
                                 history = history,
                                 rawUserPrompt = prompt,
                                 attachments = attachments,
@@ -712,6 +819,7 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         temperature: Double?,
+        reasoningEffort: String?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -752,13 +860,13 @@ class AgentRepository(
             val turn = try {
                 when (providerId) {
                     "gemini" -> callGeminiStreaming(
-                        baseUrl, apiKey, model, systemPrompt, temperature, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
+                        baseUrl, apiKey, model, systemPrompt, temperature, reasoningEffort, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
                     )
                     "anthropic" -> callAnthropicStreaming(
-                        baseUrl, apiKey, model, systemPrompt, temperature, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
+                        baseUrl, apiKey, model, systemPrompt, temperature, reasoningEffort, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
                     )
                     else -> callOpenAiStreaming(
-                        providerId, baseUrl, apiKey, model, systemPrompt, temperature, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
+                        providerId, baseUrl, apiKey, model, systemPrompt, temperature, reasoningEffort, workingHistory, workingPrompt, workingAttachments, fallbackPromptChars, wrappedDelta
                     )
                 }
             } catch (err: Exception) {
@@ -833,6 +941,7 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         temperature: Double?,
+        reasoningEffort: String?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -884,6 +993,7 @@ class AgentRepository(
                     addProperty("temperature", temperature)
                 })
             }
+            applyGeminiReasoningEffort(this, model, reasoningEffort)
         }
 
         val req = Request.Builder()
@@ -950,6 +1060,7 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         temperature: Double?,
+        reasoningEffort: String?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -998,9 +1109,8 @@ class AgentRepository(
             addProperty("max_tokens", 16384)
             addProperty("system", systemPrompt)
             addProperty("stream", true)
-            if (temperature != null) {
-                addProperty("temperature", temperature.coerceIn(0.0, 1.0))
-            }
+            applyAnthropicReasoningEffort(this, model, reasoningEffort)
+            applyAnthropicTemperature(this, temperature)
             add("messages", msgs)
         }
 
@@ -1058,6 +1168,7 @@ class AgentRepository(
         model: String,
         systemPrompt: String,
         temperature: Double?,
+        reasoningEffort: String?,
         history: List<ChatMessage>,
         rawUserPrompt: String,
         attachments: List<ChatAttachment>,
@@ -1132,9 +1243,8 @@ class AgentRepository(
             addProperty("model", model)
             add("messages", msgs)
             addProperty("stream", true)
-            if (temperature != null) {
-                addProperty("temperature", temperature)
-            }
+            applyOpenAiReasoningEffort(this, providerId, model, reasoningEffort)
+            applyOpenAiTemperature(this, providerId, model, temperature)
             if (providerId != "ollama") {
                 add("stream_options", JsonObject().apply {
                     addProperty("include_usage", true)
