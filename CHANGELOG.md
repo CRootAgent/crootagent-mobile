@@ -1,5 +1,12 @@
 # Changelog Lontar Mobile (Android)
 
+## v5.1
+
+### Fitur Baru & Peningkatan
+- **Kontrol `reasoning_effort` (`off`–`xhigh` 16k) & Mode Orchestrator:** Menambahkan pilihan tingkat penalaran (`xhigh` 16k) pada dialog Prompt & Preferensi serta sakelar Mode Orchestrator di lembar Pengaturan, lengkap dengan preservasi konfigurasi saat merge impor QR (`SyncBundleCodec`) dan keamanan null Gson (`effectiveReasoningEffort()`).
+- **Inisiatif Proaktif & Sinkronisasi Simulator Web:** Menyelaraskan direktif partner senior proaktif di `LontarI18n.kt` dan memperbarui simulator web `preview/index.html` dengan tampilan pengaturan v5.1.
+- **Pengujian:** Seluruh `43/43` pengujian unit JUnit lulus (`versionCode = 51`, `versionName = "5.1"`).
+
 ## v5.0
 
 ### Fitur Baru & Peningkatan Besar
